@@ -1093,4 +1093,30 @@ class PayrollModel extends Model
 				't4_ei_exempt'   => $eiExempt,
 			]);
 	}
+
+	/**
+	 * YTD de un paystub: suma los paystubs generados (commit = 1) del empleado en el mismo año
+	 * hasta ese periodo inclusive; si el paystub es borrador tambien suma sus propios valores
+	 * @since 06/12/2026
+	 */
+	public function get_paystub_ytd(array $paystub): array
+	{
+		$columns = ['cost_regular_salary', 'cost_over_time', 'cost_vacation_regular_salary', 'gross_salary',
+			'ee_cpp', 'ee_cpp2', 'ee_ei', 'tax', 'ee_total_taxes', 'gwl_deductions'];
+		$sums    = implode(', ', array_map(fn($c) => "COALESCE(SUM(P.$c), 0) $c", $columns));
+
+		$row = $this->db->table('payroll_paystub P')
+			->select($sums, false)
+			->join('payroll_period X', 'X.id_period = P.fk_id_period', 'INNER')
+			->where('P.fk_id_employee', $paystub['fk_id_employee'])
+			->where('X.year_period', date('Y', strtotime($paystub['date_start'])))
+			->where('X.date_start <=', $paystub['date_start'])
+			->groupStart()
+				->where('P.commit', 1)
+				->orWhere('P.id_paystub', $paystub['id_paystub'])
+			->groupEnd()
+			->get()->getRowArray();
+
+		return array_map('floatval', $row ?? array_fill_keys($columns, 0));
+	}
 }

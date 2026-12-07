@@ -1586,11 +1586,19 @@ class Payroll extends BaseController
 	 */
 	public function generaPaystubPDF($idPaytsub)
 	{
-		$data['infoPaystub'] = $this->generalModel->get_paystub_by_period(['idPaytsub' => $idPaytsub]);
+		$infoPaystub = $this->generalModel->get_paystub_by_period(['idPaytsub' => $idPaytsub]);
+		if (!$infoPaystub) {
+			throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+		}
+
+		$data['paystub'] = $infoPaystub[0];
+		$data['ytd']     = $this->payrollModel->get_paystub_ytd($infoPaystub[0]);
 
 		$builder = new PdfBuilder();
-		$pdf     = $builder->create('Paystub');
+		$pdf     = $builder->create('Paystub - ' . $infoPaystub[0]['employee']);
 
+		//la cabecera arranca a la altura del logo (PdfBuilder lo pone en y = 8)
+		$pdf->SetY(8);
 		$html = view('App\Modules\Payroll\Views\report_paystub', $data);
 		$pdf->writeHTML($html, true, false, true, false, '');
 		$pdf->lastPage();
