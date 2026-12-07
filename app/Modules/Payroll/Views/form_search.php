@@ -1,4 +1,4 @@
-<script type="text/javascript" src="<?php echo base_url("assets/js/validate/payroll/ajaxSearch.js"); ?>"></script>
+<script type="text/javascript" src="<?php echo base_url("assets/js/validate/payroll/ajaxSearch.js") . '?v=' . filemtime(FCPATH . 'assets/js/validate/payroll/ajaxSearch.js'); ?>"></script>
 <div id="page-wrapper">
 	<br>
     <div class="row">
@@ -17,7 +17,7 @@
 					<form  name="form" id="form" role="form" method="post" class="form-horizontal" >
 
 						<div class="form-group">
-							<div class="col-sm-1 col-sm-offset-1" required>
+							<div class="col-sm-1" required>
 								<label for="yearPeriod">Year: *</label>
 								<select name="yearPeriod" id="yearPeriod" class="form-control" required>
 									<option value='' >Select...</option>
@@ -45,7 +45,16 @@
 								</select>
 							</div>
 
-							<div class="col-sm-3">
+							<div class="col-sm-2" id="div_paystub_type">
+								<label for="paystubType">Paystub type: *</label>
+								<select name="paystubType" id="paystubType" class="form-control">
+									<option value="<?php echo PAYSTUB_REGULAR; ?>" selected>Paystub</option>
+									<option value="<?php echo PAYSTUB_BONUS; ?>">Bonus</option>
+									<option value="<?php echo PAYSTUB_BANK_TIME_BONUS; ?>">Bank Time Bonus</option>
+								</select>
+							</div>
+
+							<div class="col-sm-2">
 								<label for="from">Period: *</label>
 								<select name="period" id="period" class="form-control" required >
 									<option value=''>Select...</option>
@@ -56,8 +65,8 @@
 							</div>
 
 							<div class="col-sm-3" id="div_employee" style="display:none">
-								<label for="from">Employee <small>(This field is NOT required.)</small></label>
-									<select name="employee" id="employee" class="form-control" >
+								<label for="from">Employee <small id="employee_note">(This field is NOT required.)</small></label>
+									<select name="employee" id="employee" class="form-control js-example-basic-single" >
 									</select>
 							</div>
 						</div>

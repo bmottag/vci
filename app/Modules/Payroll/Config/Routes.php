@@ -33,6 +33,9 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->get('payrollSearchForm/(:any)/(:any)',        'Payroll::payrollSearchForm/$1/$2');
     $routes->get('payrollSearchForm/(:any)',               'Payroll::payrollSearchForm/$1');
     $routes->post('save_paystub',                          'Payroll::save_paystub');
+    $routes->get('bonusPaystub/(:num)/(:num)/(:num)',      'Payroll::bonusPaystub/$1/$2/$3');
+    $routes->post('save_bonus_paystub',                    'Payroll::save_bonus_paystub');
+    $routes->post('delete_bonus_paystub',                  'Payroll::delete_bonus_paystub');
     $routes->post('calculateCpp',                          'Payroll::calculateCpp');
 
     $routes->get('payroll_check',                          'Payroll::payroll_check');
@@ -48,6 +51,7 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->match(['GET', 'POST'], 'reviewPaystubs',      'Payroll::reviewPaystubs');
     $routes->match(['GET', 'POST'], 'reviewYearly',        'Payroll::reviewYearly');
     $routes->get('remittance',                             'Payroll::remittance');
+    $routes->get('remittancePDF/(:num)',                   'Payroll::remittancePDF/$1');
     $routes->get('t4',                                     'Payroll::t4');
     $routes->get('t4PDF',                                  'Payroll::t4PDF');
     $routes->get('t4XLS',                                  'Payroll::t4XLS');
@@ -56,6 +60,8 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->get('bankTime',                               'Payroll::bankTime');
     $routes->get('bankTimeHistory/(:num)',                 'Payroll::bankTimeHistory/$1');
     $routes->get('myBankTime',                             'Payroll::myBankTime');
+    $routes->get('myPaystubs',                             'Payroll::myPaystubs');
+    $routes->get('myT4PDF/(:num)',                         'Payroll::myT4PDF/$1');
     $routes->post('cargarModalBankTime',                   'Payroll::cargarModalBankTime');
     $routes->post('save_bank_time',                        'Payroll::save_bank_time');
     $routes->match(['GET', 'POST'], 'payrollSearchTimeSheet',                      'Payroll::payrollSearchTimeSheet');

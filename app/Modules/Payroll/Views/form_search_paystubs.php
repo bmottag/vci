@@ -87,7 +87,10 @@
 										foreach ($info as $lista):
 											echo "<tr>";							
 											echo "<td><small>" . $lista['name'] . "<br>" . $lista['paystub_date_issue']  . "</small></td>";
-											echo "<td><small><b>" . $lista['employee'];
+											echo "<td><small><b>" . esc($lista['employee']);
+											if ($lista['paystub_type'] != PAYSTUB_REGULAR) {
+												echo " <span class='label label-info'>" . ($lista['paystub_type'] == PAYSTUB_BANK_TIME_BONUS ? 'Bank Time Bonus' : 'Bonus') . "</span>";
+											}
 											echo "<br>Rate: </b>" . $lista['employee_rate_paystub'];
 											echo "</small></td>";
 											echo "<td><small>";

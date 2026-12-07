@@ -12,6 +12,8 @@
 		return base_url('payroll/remittance?' . http_build_query($params));
 	};
 
+	$pdfUrl = fn($idPeriod) => base_url('payroll/remittancePDF/' . $idPeriod . ($includeDrafts ? '?drafts=1' : ''));
+
 	$periodNumber = [];
 	foreach ($periods as $i => $p) {
 		$periodNumber[$p['id_period']] = $i + 1;
@@ -75,6 +77,13 @@ $(function(){
 				</div>
 				<div class="panel-body">
 
+					<?php if (session()->getFlashdata('retornoError')): ?>
+						<div class="alert alert-danger">
+							<span class="glyphicon glyphicon-exclamation-sign" aria-hidden="true"></span>
+							<?= session()->getFlashdata('retornoError') ?>
+						</div>
+					<?php endif; ?>
+
 					<div class="row">
 						<div class="col-sm-2">
 							<label for="yearSelect">Year:</label>
@@ -122,6 +131,7 @@ $(function(){
 										<th class="text-right">Employees</th>
 										<?php foreach ($columns as $label) { ?><th class="text-right"><?php echo $label; ?></th><?php } ?>
 										<th class="text-right">Accumulated Remittance</th>
+										<th class="text-center">PDF</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -134,6 +144,11 @@ $(function(){
 										<td class="text-right"><?php echo $row['employees']; ?></td>
 										<?php echo $moneyCells($row); ?>
 										<td class="text-right"><?php echo $row['employees'] > 0 ? $money($row['accumulated']) : ''; ?></td>
+										<td class="text-center">
+											<?php if ($row['employees'] > 0) { ?>
+												<a class="btn btn-danger btn-xs" href="<?php echo $pdfUrl($row['id_period']); ?>" target="_blank" title="View PDF"><i class="fa fa-file-pdf-o"></i></a>
+											<?php } ?>
+										</td>
 									</tr>
 								<?php } ?>
 								</tbody>
@@ -141,6 +156,7 @@ $(function(){
 									<tr class="active">
 										<th colspan="2">TOTAL <?php echo $year; ?></th>
 										<?php echo $moneyCells($total, 'th'); ?>
+										<th></th>
 										<th></th>
 									</tr>
 								</tfoot>
@@ -159,6 +175,9 @@ $(function(){
 								<h4 style="margin-top: 5px;"><b>REMITTANCE - PERIOD</b><br><small><?php echo esc($periodName($currentPeriod, $periodNumber[$currentPeriod['id_period']])); ?></small></h4>
 							</div>
 							<div class="col-xs-3 text-right">
+								<?php if ($rows) { ?>
+									<a class="btn btn-danger btn-sm" href="<?php echo $pdfUrl($currentPeriod['id_period']); ?>" target="_blank"><i class="fa fa-file-pdf-o"></i> PDF</a>
+								<?php } ?>
 								<a class="btn btn-default btn-sm" href="<?php echo $url('yearly'); ?>">Yearly Summary</a>
 								<?php if ($nextPeriod) { ?>
 									<a class="btn btn-default btn-sm" href="<?php echo $url($nextPeriod['id_period']); ?>">Next period <span class="glyphicon glyphicon-chevron-right"></span></a>
@@ -190,10 +209,10 @@ $(function(){
 									?>
 										<tr>
 											<td>
-												<a href="<?php echo base_url('payroll/generaPaystubPDF/' . $row['id_paystub']); ?>" target="_blank"><?php echo esc($row['employee']); ?></a>
+												<a href="<?php echo base_url('payroll/generaPaystubPDF/' . $row['id_paystub']); ?>" target="_blank"><?php echo esc($row['employee']) . ($row['paystub_type'] != PAYSTUB_REGULAR ? ' (BNS)' : ''); ?></a>
 												<?php if ($row['commit'] == 2) { ?><span class="label label-warning">Draft</span><?php } ?>
 											</td>
-											<td class="text-right"><?php echo $row['employee_type_paystub'] == 1 ? '9.60%' : '4.00%'; ?></td>
+											<td class="text-right"><?php echo $row['paystub_type'] == PAYSTUB_BONUS ? '-' : ($row['employee_type_paystub'] == 1 ? '9.60%' : '4.00%'); ?></td>
 											<?php echo $moneyCells($row); ?>
 										</tr>
 									<?php } ?>
@@ -254,6 +273,26 @@ $(function(){
 									</tbody>
 									<tfoot>
 										<tr class="active"><th>Total</th><th class="text-right"><?php echo $total['employees']; ?></th><?php echo $moneyCells($total, 'th'); ?></tr>
+									</tfoot>
+								</table>
+							</div>
+
+							<h4><b>WCB - Period Accumulative Summary</b> <small><?php echo date('M d, Y', strtotime($wcb['dateStart'])) . ' - ' . date('M d, Y', strtotime($wcb['dateFinish'])); ?></small></h4>
+							<div class="table-responsive">
+								<table class="table table-bordered remittance-table">
+									<thead>
+										<tr class="active">
+											<th></th>
+											<th class="text-right">Employees</th>
+											<?php foreach ($columns as $label) { ?><th class="text-right"><?php echo $label; ?></th><?php } ?>
+										</tr>
+									</thead>
+									<tbody>
+										<tr><td>Direct Cost</td><td class="text-right"><?php echo $wcb['direct']['employees']; ?></td><?php echo $moneyCells($wcb['direct']); ?></tr>
+										<tr><td>Admin Cost</td><td class="text-right"><?php echo $wcb['admin']['employees']; ?></td><?php echo $moneyCells($wcb['admin']); ?></tr>
+									</tbody>
+									<tfoot>
+										<tr class="active"><th>Total</th><th class="text-right"><?php echo $wcb['total']['employees']; ?></th><?php echo $moneyCells($wcb['total'], 'th'); ?></tr>
 									</tfoot>
 								</table>
 							</div>

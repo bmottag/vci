@@ -389,6 +389,12 @@ class Payroll extends BaseController
 				$data['idEmployee']   = $idEmployee;
 			}
 
+			// Bonus / Bank Time Bonus (solo empleados): pantalla propia del bono
+			$paystubType = (int)$this->request->getPost('paystubType');
+			if ($this->request->getPost('period') && in_array($paystubType, [PAYSTUB_BONUS, PAYSTUB_BANK_TIME_BONUS], true)) {
+				return redirect()->to(base_url('payroll/bonusPaystub/' . $paystubType . '/' . (int)$this->request->getPost('period') . '/' . (int)$this->request->getPost('employee')));
+			}
+
 			if ($this->request->getPost('period')) {
 				$data['contractType'] = $this->request->getPost('contractType');
 				$data['idPeriod']     = $this->request->getPost('period');
@@ -452,7 +458,9 @@ class Payroll extends BaseController
 		}
 
 		// Un paystub generado (commit 1) ya no se puede volver a guardar
-		$infoPaystub = $this->generalModel->get_paystub_by_period(['idEmployee' => $idUser, 'idPeriod' => $idPaystubPeriod]);
+		$post['paystubType'] = PAYSTUB_REGULAR;
+		$infoPaystub = $this->generalModel->get_paystub_by_period(['idEmployee' => $idUser, 'idPeriod' => $idPaystubPeriod, 'paystubType' => PAYSTUB_REGULAR]);
+		$post['hddIdPaytsub'] = $infoPaystub ? $infoPaystub[0]['id_paystub'] : '';
 		if ($infoPaystub && $infoPaystub[0]['commit'] == 1) {
 			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> This paystub was already generated.');
 			return redirect()->to($backUrl);
@@ -492,59 +500,23 @@ class Payroll extends BaseController
 			}
 			$post['quickbooks_check'] = $quickbooksCheck;
 
-			// Campos del empleado editados a mano (manual[]): se guarda el valor ingresado en vez del calculado
-			// Federal y Provincial siempre se calculan; el Total Tax (su suma) si se puede ajustar a mano
-			$manualLabels = ['ee_cpp' => 'CPP', 'ee_cpp2' => 'CPP2', 'ee_ei' => 'EI', 'tax' => 'Total Tax'];
-			$manual       = array_values(array_intersect(array_keys($manualLabels), (array)($post['manual'] ?? [])));
-			$manualValues = [];
-			foreach ($manual as $field) {
-				$value = trim((string)($post[$field] ?? ''));
-				if (!is_numeric($value) || $value < 0) {
-					session()->setFlashdata('retornoError', '<strong>Error!!!</strong> Enter a valid amount for ' . $manualLabels[$field] . '.');
-					return redirect()->to(base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $idEmployee));
-				}
-				$manualValues[$field] = round((float)$value, 2);
+			$error = $this->apply_employee_taxes($post, (int)$infoPeriod[0]['year_period']);
+			if ($error) {
+				session()->setFlashdata('retornoError', '<strong>Error!!!</strong> ' . $error);
+				return redirect()->to($backUrl);
 			}
-			$post['manual_deductions'] = $manual ? implode(',', $manual) : null;
-
-			$cpp = $this->calculate_cpp($post, (int)$infoPeriod[0]['year_period']);
-			if ($cpp === false) {
-				session()->setFlashdata('retornoError', '<strong>Error!!!</strong> There is no CPP configuration for ' . $infoPeriod[0]['year_period'] . '.');
-				return redirect()->to(base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $idEmployee));
-			}
-			$post['ee_cpp']  = $manualValues['ee_cpp'] ?? $cpp['ee_cpp'];
-			$post['ee_cpp2'] = $manualValues['ee_cpp2'] ?? $cpp['ee_cpp2'];
-
-			$ei = $this->calculate_ei($post, (int)$infoPeriod[0]['year_period']);
-			if ($ei === false) {
-				session()->setFlashdata('retornoError', '<strong>Error!!!</strong> There is no EI configuration for ' . $infoPeriod[0]['year_period'] . '.');
-				return redirect()->to(base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $idEmployee));
-			}
-			$post['ee_ei'] = $manualValues['ee_ei'] ?? $ei['ee_ei'];
-
-			// TAX = Federal + Provincial de las tablas de la CRA con el claim code elegido (CC1 por defecto)
-			// Si el Total Tax se ingresa a mano se puede guardar aunque el pago este fuera de la tabla
-			$claimCode = (int)($post['claim_code'] ?? TaxTableCalculator::DEFAULT_CLAIM_CODE);
-			$taxes     = $this->calculate_tax((float)$post['gross_salary'], (int)$infoPeriod[0]['year_period'], $claimCode);
-			if ($taxes['error'] && !isset($manualValues['tax'])) {
-				session()->setFlashdata('retornoError', '<strong>Error!!!</strong> ' . $taxes['error']);
-				return redirect()->to(base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $idEmployee));
-			}
-			$post['claim_code']     = $claimCode;
-			$post['federal_tax']    = (float)($taxes['federal_tax'] ?? 0);
-			$post['provincial_tax'] = (float)($taxes['provincial_tax'] ?? 0);
-			$post['tax']            = $manualValues['tax'] ?? round($post['federal_tax'] + $post['provincial_tax'], 2);
 		}
 
-		if ($this->payrollModel->savePaystub($post)) {
+		if ($idPaystub = $this->payrollModel->savePaystub($post)) {
 			session()->setFlashdata('retornoExito', 'You have saved the Paystub!!');
 
 			if (isset($btnGenerate)) {
-				// un solo movimiento del banco por empleado y periodo
-				if ($bankTime && $bankTime['movement'] !== '' && !$this->generalModel->get_bank_time(['idUser' => $idUser, 'idPeriod' => $idPaystubPeriod])) {
+				// un solo movimiento del banco por paystub
+				if ($bankTime && $bankTime['movement'] !== '' && !$this->generalModel->get_bank_time(['idPaystub' => $idPaystub])) {
 					$this->generalModel->saveBankTimeBalance([
 						'idPeriod'            => $idPaystubPeriod,
 						'idEmployee'          => $idUser,
+						'idPaystub'           => $idPaystub,
 						'bankTimeAdd'         => $bankTime['to_bank'],
 						'bankTimeSubtract'    => $bankTime['from_bank'],
 						'bankNewBalance'      => $bankTime['new_balance'],
@@ -553,18 +525,259 @@ class Payroll extends BaseController
 				}
 
 				$this->payrollModel->updateTaskStatus($post);
-
-				$infoTotalYear = $this->generalModel->get_total_yearly([
-					'idUser' => $post['hddIdUser'],
-					'year'   => $post['hddYear'],
-				]);
-				$this->payrollModel->updatePayrollTotalYearly($post, $infoTotalYear);
+				$this->update_total_yearly($post);
 			}
 		} else {
 			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> Ask for help');
 		}
 
 		return redirect()->to(base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $idEmployee));
+	}
+
+	/**
+	 * Paystub de bonificacion: Bonus (solo Gross Salary, sin horas) o Bank Time Bonus
+	 * (con el Gross Salary se calculan las horas que salen del bank time). Un bono de cada tipo por empleado y periodo.
+	 * @since 06/12/2026
+	 */
+	public function bonusPaystub($paystubType, $idPeriod, $idEmployee)
+	{
+		$paystubType = (int)$paystubType;
+		$infoPeriod  = $this->generalModel->get_period(['idPeriod' => (int)$idPeriod]);
+		$infoUser    = $this->generalModel->get_user(['idUser' => (int)$idEmployee]);
+		if (!in_array($paystubType, [PAYSTUB_BONUS, PAYSTUB_BANK_TIME_BONUS], true) || !$infoPeriod || !$infoUser || $infoUser[0]['employee_subcontractor'] != 2) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> Select the period and the employee for the bonus.');
+			return redirect()->to(base_url('payroll/payrollSearchForm'));
+		}
+		$year = (int)$infoPeriod[0]['year_period'];
+
+		$data['paystubType'] = $paystubType;
+		$data['infoPeriod']  = $infoPeriod;
+		$data['infoUser']    = $infoUser[0];
+		$data['bonuses']     = $this->generalModel->get_paystub_by_period([
+			'idEmployee'  => (int)$idEmployee,
+			'idPeriod'    => (int)$idPeriod,
+			'paystubType' => [PAYSTUB_BONUS, PAYSTUB_BANK_TIME_BONUS],
+		]) ?: [];
+
+		// un solo bono de cada tipo por empleado y periodo: si ya existe se abre, si no se crea uno nuevo
+		$data['infoPaystub'] = false;
+		foreach ($data['bonuses'] as $bonus) {
+			if ((int)$bonus['paystub_type'] === $paystubType) {
+				$data['infoPaystub'] = [$bonus];
+				break;
+			}
+		}
+
+		$data['bankTimeBalance'] = $this->generalModel->get_bank_time_balance((int)$idEmployee);
+		$data['infoTotalYear']   = $this->generalModel->get_total_yearly(['idUser' => (int)$idEmployee, 'year' => $year]);
+
+		$cppSettings            = $this->payrollModel->get_cpp_settings(['year' => $year]);
+		$data['cppSettings']    = $cppSettings ? $cppSettings[0] : null;
+		$eiSettings             = $this->payrollModel->get_ei_settings(['year' => $year]);
+		$data['eiSettings']     = $eiSettings ? $eiSettings[0] : null;
+		$taxTables              = $this->payrollModel->get_tax_tables(['year' => $year]);
+		$data['taxTablesReady'] = $taxTables && count($taxTables) == 2;
+		$data['payrollModel']   = $this->payrollModel;
+		$data['dashboardURL']   = $this->session->get('dashboardURL');
+
+		return $this->renderTopOnly('App\Modules\Payroll\Views\list_paystub_bonus', $data);
+	}
+
+	/**
+	 * Guarda el bono (Apply = borrador, Generate = generado). Taxes igual que el paystub regular;
+	 * al generar se acumula en el ano y el Bank Time Bonus descuenta las horas del bank time.
+	 * @since 06/12/2026
+	 */
+	public function save_bonus_paystub()
+	{
+		$post        = $this->request->getPost();
+		$paystubType = (int)($post['paystubType'] ?? 0);
+		$idUser      = (int)($post['hddIdUser'] ?? 0);
+		$idPeriod    = (int)($post['hddIdPeriod'] ?? 0);
+		$idPaystub   = (int)($post['hddIdPaytsub'] ?? 0);
+		$btnGenerate = $post['btnGenerate'] ?? null;
+		$backUrl     = base_url('payroll/bonusPaystub/' . $paystubType . '/' . $idPeriod . '/' . $idUser);
+		$fail        = function (string $message) use ($backUrl) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> ' . $message);
+			return redirect()->to($backUrl);
+		};
+
+		$infoPeriod = $this->generalModel->get_period(['idPeriod' => $idPeriod]);
+		$infoUser   = $this->generalModel->get_user(['idUser' => $idUser]);
+		if (!in_array($paystubType, [PAYSTUB_BONUS, PAYSTUB_BANK_TIME_BONUS], true) || !$infoPeriod || !$infoUser || $infoUser[0]['employee_subcontractor'] != 2) {
+			return $fail('Invalid bonus.');
+		}
+		if ($infoPeriod[0]['approved'] != 1) {
+			return $fail('The period must be approved before saving paystubs.');
+		}
+
+		// un solo bono de cada tipo por empleado y periodo
+		if (!$idPaystub && $this->generalModel->get_paystub_by_period(['idEmployee' => $idUser, 'idPeriod' => $idPeriod, 'paystubType' => $paystubType])) {
+			return $fail('The employee already has a ' . ($paystubType === PAYSTUB_BONUS ? 'Bonus' : 'Bank Time Bonus') . ' in this period.');
+		}
+
+		// un bono guardado: debe ser del mismo empleado, periodo y tipo, y no estar generado
+		if ($idPaystub) {
+			$saved = $this->generalModel->get_paystub_by_period(['idPaytsub' => $idPaystub]);
+			if (!$saved || $saved[0]['fk_id_employee'] != $idUser || $saved[0]['fk_id_period'] != $idPeriod || $saved[0]['paystub_type'] != $paystubType) {
+				return $fail('Invalid bonus.');
+			}
+			if ($saved[0]['commit'] == 1) {
+				return $fail('This paystub was already generated.');
+			}
+		}
+
+		$gross = $post['bonus_gross_salary'] ?? '';
+		if (!is_numeric($gross) || $gross <= 0) {
+			return $fail('Enter the Gross Salary of the bonus.');
+		}
+		$gross = round((float)$gross, 2);
+
+		$user = $infoUser[0];
+		$post = array_merge($post, [
+			'paystubType'          => $paystubType,
+			'hddIdPaytsub'         => $idPaystub ?: '',
+			'hddYear'              => $infoPeriod[0]['year_period'],
+			'hddEmployeeRate'      => $user['employee_rate'],
+			'hddEmployeeType'      => $user['employee_type'],
+			'hddTotalWorkedHours'  => 0,
+			'hddRegularHours'      => 0,
+			'hddOvertimeHours'     => 0,
+			'hddCostRegularSalary' => 0,
+			'hddCostOvertime'      => 0,
+			'hddCostVacation'      => 0,
+			'hddBankTimeBalance'   => 0,
+			'gross_salary'         => $gross,
+			'quickbooks_check'     => 0,
+		]);
+
+		// Bank Time Bonus: horas del banco calculadas para atras con el saldo actual
+		$bonusBank = null;
+		if ($paystubType === PAYSTUB_BANK_TIME_BONUS) {
+			if ($user['bank_time'] != 1) {
+				return $fail('The employee is not using Bank Time.');
+			}
+			$bonusBank = BankTimeCalculator::bonus(
+				$gross,
+				(float)$user['employee_rate'],
+				BankTimeCalculator::vacationRate($user['employee_type']),
+				$this->generalModel->get_bank_time_balance($idUser)
+			);
+			if ($bonusBank['error']) {
+				return $fail($bonusBank['error']);
+			}
+			$post['hddRegularHours']      = $bonusBank['hours'];
+			$post['hddCostRegularSalary'] = $bonusBank['cost_regular'];
+			$post['hddCostVacation']      = $bonusBank['cost_vacation'];
+			$post['hddBankTimeBalance']   = $bonusBank['balance'];
+		}
+
+		$error = $this->apply_employee_taxes($post, (int)$infoPeriod[0]['year_period']);
+		if ($error) {
+			return $fail($error);
+		}
+
+		$idPaystub = $this->payrollModel->savePaystub($post);
+		if (!$idPaystub) {
+			return $fail('Ask for help');
+		}
+		session()->setFlashdata('retornoExito', 'You have saved the Bonus!!');
+
+		if (isset($btnGenerate)) {
+			if ($bonusBank && !$this->generalModel->get_bank_time(['idPaystub' => $idPaystub])) {
+				$this->generalModel->saveBankTimeBalance([
+					'idPeriod'         => $idPeriod,
+					'idEmployee'       => $idUser,
+					'idPaystub'        => $idPaystub,
+					'bankTimeAdd'      => 0,
+					'bankTimeSubtract' => $bonusBank['hours'],
+					'bankNewBalance'   => $bonusBank['new_balance'],
+					'observation'      => 'Bank Time Bonus',
+				]);
+			}
+			$this->update_total_yearly($post);
+		}
+
+		return redirect()->to($backUrl);
+	}
+
+	/**
+	 * Borra un bono en borrador (AJAX)
+	 * @since 06/12/2026
+	 */
+	public function delete_bonus_paystub()
+	{
+		$idPaystub = (int)$this->request->getPost('idPaystub');
+
+		if ($this->payrollModel->deleteBonusDraft($idPaystub)) {
+			session()->setFlashdata('retornoExito', 'The bonus draft was deleted.');
+			return $this->response->setJSON(['status' => 'success']);
+		}
+
+		return $this->response->setJSON(['status' => 'error', 'message' => 'Only bonus drafts can be deleted.']);
+	}
+
+	/**
+	 * Acumula el paystub generado en payroll_total_yearly (con el registro actual del ano, no el de la pagina)
+	 * @since 06/12/2026
+	 */
+	protected function update_total_yearly(array $post): void
+	{
+		$infoTotalYear = $this->generalModel->get_total_yearly([
+			'idUser' => $post['hddIdUser'],
+			'year'   => $post['hddYear'],
+		]);
+		$post['hddIdTotalYearly'] = $infoTotalYear ? $infoTotalYear[0]['id_total_yearly'] : '';
+		$this->payrollModel->updatePayrollTotalYearly($post, $infoTotalYear);
+	}
+
+	/**
+	 * EE CPP, EE CPP2, EE EI y TAX del empleado, calculados en el servidor con la configuracion del ano.
+	 * Los campos editados a mano (manual[]) guardan el valor ingresado. Requiere $post['gross_salary'].
+	 * @since 06/12/2026 (sale de save_paystub para usarlo tambien en los bonos)
+	 * @return string|null mensaje de error
+	 */
+	protected function apply_employee_taxes(array &$post, int $year): ?string
+	{
+		// Federal y Provincial siempre se calculan; el Total Tax (su suma) si se puede ajustar a mano
+		$manualLabels = ['ee_cpp' => 'CPP', 'ee_cpp2' => 'CPP2', 'ee_ei' => 'EI', 'tax' => 'Total Tax'];
+		$manual       = array_values(array_intersect(array_keys($manualLabels), (array)($post['manual'] ?? [])));
+		$manualValues = [];
+		foreach ($manual as $field) {
+			$value = trim((string)($post[$field] ?? ''));
+			if (!is_numeric($value) || $value < 0) {
+				return 'Enter a valid amount for ' . $manualLabels[$field] . '.';
+			}
+			$manualValues[$field] = round((float)$value, 2);
+		}
+		$post['manual_deductions'] = $manual ? implode(',', $manual) : null;
+
+		$cpp = $this->calculate_cpp($post, $year);
+		if ($cpp === false) {
+			return 'There is no CPP configuration for ' . $year . '.';
+		}
+		$post['ee_cpp']  = $manualValues['ee_cpp'] ?? $cpp['ee_cpp'];
+		$post['ee_cpp2'] = $manualValues['ee_cpp2'] ?? $cpp['ee_cpp2'];
+
+		$ei = $this->calculate_ei($post, $year);
+		if ($ei === false) {
+			return 'There is no EI configuration for ' . $year . '.';
+		}
+		$post['ee_ei'] = $manualValues['ee_ei'] ?? $ei['ee_ei'];
+
+		// TAX = Federal + Provincial de las tablas de la CRA con el claim code elegido (CC1 por defecto)
+		// Si el Total Tax se ingresa a mano se puede guardar aunque el pago este fuera de la tabla
+		$claimCode = (int)($post['claim_code'] ?? TaxTableCalculator::DEFAULT_CLAIM_CODE);
+		$taxes     = $this->calculate_tax((float)$post['gross_salary'], $year, $claimCode);
+		if ($taxes['error'] && !isset($manualValues['tax'])) {
+			return $taxes['error'];
+		}
+		$post['claim_code']     = $claimCode;
+		$post['federal_tax']    = (float)($taxes['federal_tax'] ?? 0);
+		$post['provincial_tax'] = (float)($taxes['provincial_tax'] ?? 0);
+		$post['tax']            = $manualValues['tax'] ?? round($post['federal_tax'] + $post['provincial_tax'], 2);
+
+		return null;
 	}
 
 	/**
@@ -1022,21 +1235,68 @@ class Payroll extends BaseController
 			$data['rows']  = $rows;
 			$data['total'] = $this->sum_remittance($rows);
 		} else {
-			$pos  = array_search((int)$period, $ids, true);
-			$rows = $this->payrollModel->get_remittance_period((int)$period, $includeDrafts);
-
-			$data['currentPeriod'] = $periods[$pos];
-			$data['prevPeriod']    = $periods[$pos - 1] ?? null;
-			$data['nextPeriod']    = $periods[$pos + 1] ?? null;
-			$data['rows']          = $rows;
-			$data['total']         = $this->sum_remittance($rows);
-			$data['totalDirect']   = $this->sum_remittance(array_filter($rows, fn($r) => $r['employee_type_paystub'] == 1));
-			$data['totalAdmin']    = $this->sum_remittance(array_filter($rows, fn($r) => $r['employee_type_paystub'] == 2));
-			$data['drafts']        = count(array_filter($rows, fn($r) => $r['commit'] == 2));
+			$data += $this->remittance_period_data($periods, (int)$period, $includeDrafts);
 		}
 
-		$t = $data['total'];
-		$data['summary'] = [
+		$data['summary'] = $this->remittance_summary($data['total']);
+
+		return $this->render('App\Modules\Payroll\Views\remittance', $data);
+	}
+
+	/**
+	 * Remittance de un periodo: filas por empleado, totales (general, Field y Admin) y periodos vecinos
+	 * @since 07/12/2026
+	 */
+	private function remittance_period_data(array $periods, int $idPeriod, bool $includeDrafts): array
+	{
+		$pos  = array_search($idPeriod, array_map('intval', array_column($periods, 'id_period')), true);
+		$rows = $this->payrollModel->get_remittance_period($idPeriod, $includeDrafts);
+
+		return [
+			'currentPeriod' => $periods[$pos],
+			'periodNumber'  => $pos + 1,
+			'prevPeriod'    => $periods[$pos - 1] ?? null,
+			'nextPeriod'    => $periods[$pos + 1] ?? null,
+			'rows'          => $rows,
+			'total'         => $this->sum_remittance($rows),
+			'totalDirect'   => $this->sum_remittance(array_filter($rows, fn($r) => $r['employee_type_paystub'] == 1)),
+			'totalAdmin'    => $this->sum_remittance(array_filter($rows, fn($r) => $r['employee_type_paystub'] == 2)),
+			'drafts'        => count(array_filter($rows, fn($r) => $r['commit'] == 2)),
+			'wcb'           => $this->remittance_wcb($periods[0], $periods[$pos], $includeDrafts),
+		];
+	}
+
+	/**
+	 * WCB - acumulado del ano hasta el periodo (incluido): Direct (Field), Admin y Total
+	 * @since 07/12/2026
+	 */
+	private function remittance_wcb(array $firstPeriod, array $period, bool $includeDrafts): array
+	{
+		$year  = $this->payrollModel->get_period_year((int)$period['id_period']);
+		$empty = $this->sum_remittance([]);
+		$wcb   = ['direct' => $empty, 'admin' => $empty, 'total' => $empty];
+
+		foreach ($this->payrollModel->get_remittance_accumulated($year, $period['date_start'], $includeDrafts) as $row) {
+			$key = match ($row['employee_type_paystub']) {
+				null    => 'total',
+				'2', 2  => 'admin',
+				default => 'direct',
+			};
+			$wcb[$key] = array_map('floatval', $row);
+		}
+		$wcb['dateStart'] = $firstPeriod['date_start'];
+		$wcb['dateFinish'] = $period['date_finish'];
+
+		return $wcb;
+	}
+
+	/**
+	 * Resumen del remittance (CPP, EI, Tax) y comparacion con QuickBooks
+	 * @since 07/12/2026
+	 */
+	private function remittance_summary(array $t): array
+	{
+		$summary = [
 			'cpp'      => $t['ee_cpp'] + $t['ee_cpp2'] + $t['er_cpp'] + $t['er_cpp2'],
 			'ei'       => $t['ee_ei'] + $t['er_ei'],
 			'tax'      => $t['tax'],
@@ -1044,9 +1304,69 @@ class Payroll extends BaseController
 			'employee' => $t['ee_cpp'] + $t['ee_cpp2'] + $t['ee_ei'] + $t['tax'] + $t['gwl_deductions'],
 			'employer' => $t['er_cpp'] + $t['er_cpp2'] + $t['er_ei'] + $t['gwl_deductions'],
 		];
-		$data['summary']['total'] = $data['summary']['cpp'] + $data['summary']['ei'] + $data['summary']['tax'];
+		$summary['total'] = $summary['cpp'] + $summary['ei'] + $summary['tax'];
 
-		return $this->render('App\Modules\Payroll\Views\remittance', $data);
+		return $summary;
+	}
+
+	/**
+	 * Remittance de un periodo en PDF (descarga), con el nombre del voucher:
+	 * "VCI - Payroll Remittance Voucher - P 024 - Nov 08 - Nov 21, 2026 - $26,652.63.pdf"
+	 * GET: drafts (1 = incluir borradores)
+	 * @since 07/12/2026
+	 */
+	public function remittancePDF($idPeriod)
+	{
+		if (!in_array((int)session()->get('rol'), [ID_ROL_SUPER_ADMIN, ID_ROL_ACCOUNTING], true)) {
+			return redirect()->to(base_url($this->session->get('dashboardURL')));
+		}
+
+		$idPeriod      = (int)$idPeriod;
+		$includeDrafts = $this->request->getGet('drafts') == 1;
+		$year          = $this->payrollModel->get_period_year($idPeriod);
+		if (!$year) {
+			throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+		}
+
+		$data = $this->remittance_period_data($this->payrollModel->get_periods_year($year), $idPeriod, $includeDrafts);
+		$back = 'payroll/remittance?' . http_build_query(['period' => $idPeriod] + ($includeDrafts ? ['drafts' => 1] : []));
+		if (!$data['rows']) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> No paystubs were found for this period.');
+			return redirect()->to(base_url($back));
+		}
+
+		$data['summary']       = $this->remittance_summary($data['total']);
+		$data['includeDrafts'] = $includeDrafts;
+
+		$p          = $data['currentPeriod'];
+		$number     = sprintf('%03d', $data['periodNumber']);
+		$periodText = date('M d', strtotime($p['date_start'])) . ' - ' . date('M d, Y', strtotime($p['date_finish']));
+		$fileName   = 'VCI - Payroll Remittance Voucher - P ' . $number . ' - ' . $periodText
+			. ' - $' . number_format($data['summary']['total'], 2) . ($data['drafts'] > 0 ? ' - DRAFT' : '') . '.pdf';
+
+		$builder = new PdfBuilder();
+		$pdf     = $builder->createWithHeader(
+			'REMITTANCE - PERIOD ' . $data['periodNumber'],
+			'Period ' . $data['periodNumber'] . ' - ' . date('l, F d, Y', strtotime($p['date_start'])) . ' - ' . date('l, F d, Y', strtotime($p['date_finish']))
+				. ($data['drafts'] > 0 ? "\nDRAFT - includes " . $data['drafts'] . ' draft paystub(s) that have not been generated' : ''),
+			'L',
+			[10, $data['drafts'] > 0 ? 27 : 24, 10, 14] // la linea DRAFT baja el encabezado
+		);
+		$pdf->SetTitle(substr($fileName, 0, -4)); // titulo de la pestana del visor
+		$pdf->vciFooter = 'V Contracting Inc - Payroll Remittance - Printed ' . date('M d, Y g:i A');
+		$pdf->setPrintFooter(true);
+		$pdf->writeHTML(view('App\Modules\Payroll\Views\remittance_pdf', $data), true, false, true, false, '');
+		$pdf->lastPage();
+
+		if (ob_get_length()) {
+			ob_end_clean();
+		}
+
+		return $this->response
+			->setHeader('Content-Type', 'application/pdf')
+			// inline: se ve primero en el navegador; al descargar desde el visor conserva el nombre del voucher
+			->setHeader('Content-Disposition', 'inline; filename="' . $fileName . '"; filename*=UTF-8\'\'' . rawurlencode($fileName))
+			->setBody($pdf->Output($fileName, 'S'));
 	}
 
 	/**
@@ -1063,7 +1383,9 @@ class Payroll extends BaseController
 				$total[$c] += (float)$row[$c];
 			}
 		}
-		$total['employees'] = count($rows);
+		// Por periodo, los bonos no cuentan como otro empleado
+		$idEmployees        = array_column($rows, 'fk_id_employee');
+		$total['employees'] = $idEmployees ? count(array_unique($idEmployees)) : count($rows);
 
 		return $total;
 	}
@@ -1357,6 +1679,77 @@ class Payroll extends BaseController
 	}
 
 	/**
+	 * My Paystubs: paystubs generados del usuario en sesion, su bank time y sus T4
+	 * GET: year (por defecto el actual)
+	 * @since 07/12/2026
+	 */
+	public function myPaystubs()
+	{
+		$idUser   = (int)session()->get('id');
+		$infoUser = $this->generalModel->get_user(['idUser' => $idUser]);
+		if (!$infoUser) {
+			return redirect()->to(base_url(session()->get('dashboardURL')));
+		}
+		$user = $infoUser[0];
+
+		$currentYear = (int)date('Y');
+		$year = (int)$this->request->getGet('year');
+		if ($year < 2022 || $year > $currentYear) {
+			$year = $currentYear;
+		}
+
+		// Solo paystubs generados (commit = 1): los borradores todavia pueden cambiar
+		$paystubs = $this->generalModel->get_paystub_by_period(['idEmployee' => $idUser, 'year' => $year]) ?: [];
+		$paystubs = array_values(array_filter($paystubs, fn($p) => (int)$p['commit'] === 1));
+
+		$data = [
+			'user'      => $user,
+			'year'      => $year,
+			'years'     => range($currentYear, 2022),
+			'paystubs'  => $paystubs,
+			'bankTime'  => $user['bank_time'] == 1,
+			'balance'   => $user['bank_time'] == 1 ? $this->generalModel->get_bank_time_balance($idUser) : 0.0,
+			// T4 solo para empleados (no subcontratistas) y de anos ya terminados
+			't4Years'   => $user['employee_subcontractor'] != 1 ? $this->payrollModel->get_employee_t4_years($idUser, $currentYear) : [],
+		];
+
+		return $this->render('App\Modules\Payroll\Views\my_paystubs', $data);
+	}
+
+	/**
+	 * My Paystubs: T4 del usuario en sesion (descarga)
+	 * Solo de anos ya terminados y sin paystubs en borrador
+	 * @since 07/12/2026
+	 */
+	public function myT4PDF($year)
+	{
+		$year   = (int)$year;
+		$idUser = (int)session()->get('id');
+
+		$available = array_column($this->payrollModel->get_employee_t4_years($idUser, (int)date('Y')), 'year');
+		if (!in_array($year, array_map('intval', $available), true)) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> The T4 for ' . $year . ' is not available.');
+			return redirect()->to(base_url('payroll/myPaystubs'));
+		}
+
+		$rows = $this->t4_rows($year, false, $idUser);
+		if (!$rows) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> The T4 for ' . $year . ' is not available.');
+			return redirect()->to(base_url('payroll/myPaystubs'));
+		}
+
+		$slip = new \App\Libraries\T4SlipPdf('T4 ' . $year);
+		$slip->addSlip($year, $this->t4_employer(), $rows[0], $rows[0]['t4']);
+
+		$fileName = 'T4_' . $year . '_' . preg_replace('/[^A-Za-z0-9]+/', '_', trim($rows[0]['last_name'] . '_' . $rows[0]['first_name'])) . '.pdf';
+
+		return $this->response
+			->setHeader('Content-Type', 'application/pdf')
+			->setHeader('Content-Disposition', 'attachment; filename="' . $fileName . '"')
+			->setBody($slip->output($fileName));
+	}
+
+	/**
 	 * Datos del historial: movimientos y totales por tipo
 	 * @since 25/11/2026
 	 */
@@ -1586,8 +1979,15 @@ class Payroll extends BaseController
 	 */
 	public function generaPaystubPDF($idPaytsub)
 	{
-		$infoPaystub = $this->generalModel->get_paystub_by_period(['idPaytsub' => $idPaytsub]);
+		$infoPaystub = $this->generalModel->get_paystub_by_period(['idPaytsub' => (int)$idPaytsub]);
 		if (!$infoPaystub) {
+			throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+		}
+
+		// Admin/Accounting ven cualquier paystub (incluso borradores); el empleado solo los suyos ya generados
+		$isOwnGenerated = (int)$infoPaystub[0]['fk_id_employee'] === (int)session()->get('id')
+			&& (int)$infoPaystub[0]['commit'] === 1;
+		if (!$this->can_manage_bank_time() && !$isOwnGenerated) {
 			throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
 		}
 
@@ -1621,6 +2021,18 @@ class Payroll extends BaseController
 	public function employeeList()
 	{
 		$identificador = $this->request->getPost('identificador');
+
+		// Bank Time Bonus: solo empleados con bank time activo y horas en el banco
+		if ((int)$this->request->getPost('paystubType') === PAYSTUB_BANK_TIME_BONUS) {
+			$html = "<option value=''>Select...</option>";
+			foreach ($this->payrollModel->get_bank_time_bonus_employees() as $fila) {
+				$html .= "<option value='" . esc($fila['id_user']) . "'>" . esc($fila['employee']) . ' — ' . number_format((float)$fila['balance'], 2) . ' h available</option>';
+			}
+			return $this->response
+				->setContentType('text/html; charset=utf-8')
+				->setBody($html);
+		}
+
 		$lista         = $this->generalModel->get_user([
 			'state'                  => 1,
 			'employee_subcontractor' => $identificador,

@@ -1,35 +1,4 @@
-<style>
-	/* formula de los campos calculados del paystub (CPP, CPP2, EI) */
-	.calc-formula { font-size: 11px; line-height: 1.35; margin: 3px 0 0; color: #8a8a8a; }
-	.calc-formula:empty { display: none; }
-
-	/* pasos del paystub: ① Gross Salary, ② Taxes & Deductions, ③ Result */
-	.paystub-step > .panel-heading { background: #f5f7fa; color: #333; font-weight: 600; font-size: 14px; }
-	.paystub-step .step-num { display: inline-block; width: 22px; height: 22px; line-height: 22px; border-radius: 50%; background: #337ab7; color: #fff; text-align: center; font-size: 12px; margin-right: 6px; }
-	.deductions-table > thead > tr > th { border-bottom-width: 1px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #888; }
-	.deductions-table > tbody > tr > td { vertical-align: top; }
-	.deductions-table td:nth-child(2), .deductions-table td:nth-child(3) { width: 26%; }
-	.deductions-table .calc-value { width: 100%; border: 0; background: transparent; text-align: right; font-size: 16px; font-weight: bold; color: #333; padding: 0; }
-	.deductions-table .calc-value::placeholder { color: #bbb; font-weight: normal; }
-	/* campos del empleado editados a mano */
-	.deductions-table .calc-value.manual-on { border: 1px solid #f0ad4e; border-radius: 3px; background: #fff; padding: 2px 4px; }
-	.deductions-table .manual-toggle { font-size: 11px; font-weight: normal; color: #337ab7; margin: 0 0 0 4px; cursor: pointer; }
-	.deductions-table .manual-toggle input { margin: 0 2px 0 0; vertical-align: -2px; }
-	.result-summary > thead > tr > th { border-bottom-width: 1px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #888; }
-	.result-summary .net-pay td { border-top: 2px solid #3c763d; font-size: 18px; font-weight: bold; color: #3c763d; }
-	.remittance-box { background: #f5f7fa; border-left: 3px solid #337ab7; padding: 8px 10px; margin-bottom: 12px; }
-	.detail-toggle { display: inline-block; font-size: 12px; }
-	.detail-toggle .fa { transition: transform .2s; }
-	.detail-toggle.collapsed .fa { transform: rotate(-90deg); }
-	.detail-table { font-size: 12px; margin-bottom: 8px; }
-	.detail-table > thead > tr > th { border-bottom-width: 1px; font-size: 11px; text-transform: uppercase; color: #888; }
-	/* ② y ③ con la misma altura en pantallas grandes */
-	@media (min-width: 1200px) {
-		.paystub-eq { display: flex; clear: both; }
-		.paystub-eq > [class*="col-"] { display: flex; flex-direction: column; }
-		.paystub-eq .paystub-step { flex: 1; }
-	}
-</style>
+<?php include __DIR__ . '/paystub_styles.php'; ?>
 
 <div id="page-wrapper">
 	<br>
@@ -115,7 +84,8 @@
 				//buscar por perido y por usuario si ya tiene guardado el paystub
 				$arrParam = array(
 					"idEmployee" => $lista['fk_id_user'],
-					"idPeriod" => $idPeriod
+					"idPeriod" => $idPeriod,
+					"paystubType" => PAYSTUB_REGULAR
 				);
 				$infoPaystub = $generalModel->get_paystub_by_period($arrParam);
 
@@ -452,11 +422,7 @@
 						//Cost overtime 
 						$cost_overtime = $totalOvertimeHours * $employeeHourRate * 1.5;
 						//Cost Vacation Regular Salary
-						if($employeeType==1){
-							$vacation_rate = 0.096;
-						}else{
-							$vacation_rate = 0.04;
-						}
+						$vacation_rate = \App\Libraries\BankTimeCalculator::vacationRate($employeeType);
 						$cost_vacation = $cost_regular_salary * $vacation_rate;
 						//Gross salary
 						$gross_salary = $cost_regular_salary + $cost_overtime + $cost_vacation;
@@ -468,114 +434,8 @@
 						$grossForTaxes = $quickbooksCheck == 2 ? $quickbooksGross : $gross_salary;
 						$paystubCommitted = $infoPaystub && $infoPaystub[0]["commit"] == 1;
 
-						//EE CPP / EE CPP2 calculados con la configuracion del ano y el acumulado anual (ER = EE)
-						//$formulas: formula con valores que se muestra debajo de cada campo calculado
-						$cppCalc = null;
-						$formulas = ['ee_cpp' => '', 'ee_cpp2' => '', 'ee_ei' => ''];
-						if($cppSettings){
-							$cppArgs = [
-								$cppSettings,
-								$grossForTaxes,
-								$infoTotalYear ? (float)$infoTotalYear[0]['total_year_gross_salary'] : 0,
-								$infoTotalYear ? (float)$infoTotalYear[0]['total_year_ee_cpp'] : 0,
-								$infoTotalYear ? (float)$infoTotalYear[0]['total_year_ee_cpp2'] : 0,
-							];
-							$cppCalc = \App\Libraries\CppCalculator::calculate(...$cppArgs);
-							$formulas = \App\Libraries\CppCalculator::explain(...$cppArgs) + $formulas;
-						}
-						//EE EI = Gross Salary x tasa del ano, con tope en la prima maxima anual (ER = EE x 1.4)
-						$eiCalc = null;
-						if($eiSettings){
-							$eiArgs = [
-								$eiSettings,
-								$grossForTaxes,
-								$infoTotalYear ? (float)$infoTotalYear[0]['total_year_ee_ei'] : 0,
-							];
-							$eiCalc = \App\Libraries\EiCalculator::calculate(...$eiArgs);
-							$formulas['ee_ei'] = \App\Libraries\EiCalculator::explain(...$eiArgs);
-						}
-						//TAX = Federal + Provincial de las tablas de la CRA, con el claim code del paystub (CC1 por defecto)
-						$claimCode = $infoPaystub && $infoPaystub[0]['claim_code'] !== null ? (int)$infoPaystub[0]['claim_code'] : \App\Libraries\TaxTableCalculator::DEFAULT_CLAIM_CODE;
-						$taxCalc = ['federal_tax' => null, 'provincial_tax' => null, 'tax' => null, 'error' => null];
-						$formulas += ['federal_tax' => '', 'provincial_tax' => ''];
-						if($taxTablesReady){
-							$federalRow = $payrollModel->get_tax_table_row((int)$infoPeriod[0]['year_period'], 'federal', (float)$grossForTaxes);
-							$provincialRow = $payrollModel->get_tax_table_row((int)$infoPeriod[0]['year_period'], 'provincial', (float)$grossForTaxes);
-							$taxCalc = \App\Libraries\TaxTableCalculator::calculate($federalRow, $provincialRow, (float)$grossForTaxes, $claimCode);
-							$formulas['federal_tax'] = \App\Libraries\TaxTableCalculator::explain($federalRow, (float)$grossForTaxes, $claimCode);
-							$formulas['provincial_tax'] = \App\Libraries\TaxTableCalculator::explain($provincialRow, (float)$grossForTaxes, $claimCode);
-						}
-						//valores calculados: se muestran debajo del campo cuando el usuario lo edita a mano
-						$calcValues = [
-							'ee_cpp'         => $cppCalc ? $cppCalc['ee_cpp'] : null,
-							'ee_cpp2'        => $cppCalc ? $cppCalc['ee_cpp2'] : null,
-							'ee_ei'          => $eiCalc ? $eiCalc['ee_ei'] : null,
-							'federal_tax'    => $taxCalc['federal_tax'],
-							'provincial_tax' => $taxCalc['provincial_tax'],
-							'tax'            => $taxCalc['federal_tax'] === null ? null : round((float)$taxCalc['federal_tax'] + (float)$taxCalc['provincial_tax'], 2),
-						];
-						//si el paystub ya se genero se muestran los valores guardados, sin formulas (el acumulado ya los incluye)
-						if($paystubCommitted){
-							$cppCalc = ['ee_cpp' => $infoPaystub[0]['ee_cpp'], 'ee_cpp2' => $infoPaystub[0]['ee_cpp2']];
-							$eiCalc = ['ee_ei' => $infoPaystub[0]['ee_ei'], 'er_ei' => $infoPaystub[0]['er_ei']];
-							//paystubs anteriores a las tablas solo tienen el TAX total
-							$taxCalc = $infoPaystub[0]['claim_code'] === null
-								? ['federal_tax' => $infoPaystub[0]['tax'], 'provincial_tax' => null, 'error' => null]
-								: ['federal_tax' => $infoPaystub[0]['federal_tax'], 'provincial_tax' => $infoPaystub[0]['provincial_tax'], 'error' => null];
-							$formulas = ['ee_cpp' => '', 'ee_cpp2' => '', 'ee_ei' => '', 'federal_tax' => $infoPaystub[0]['claim_code'] === null ? 'Total income tax (saved before the tax tables)' : '', 'provincial_tax' => ''];
-						}
-						$money = fn($value) => $value === null ? '' : number_format((float)$value, 2, '.', '');
-
-						//valores del empleado que se muestran; los editados a mano en el borrador se toman del paystub guardado
-						$manualFields = $infoPaystub && !empty($infoPaystub[0]['manual_deductions']) ? explode(',', $infoPaystub[0]['manual_deductions']) : [];
-						$deductionValues = [
-							'ee_cpp'         => $cppCalc ? $cppCalc['ee_cpp'] : null,
-							'ee_cpp2'        => $cppCalc ? $cppCalc['ee_cpp2'] : null,
-							'ee_ei'          => $eiCalc ? $eiCalc['ee_ei'] : null,
-							'federal_tax'    => $taxCalc['federal_tax'],
-							'provincial_tax' => $taxCalc['provincial_tax'],
-							'tax'            => $calcValues['tax'],
-						];
-						//TAX calculado = Federal + Provincial (en un paystub generado, con los valores guardados)
-						if($paystubCommitted){
-							$calcValues['tax'] = $taxCalc['federal_tax'] === null ? null : round((float)$taxCalc['federal_tax'] + (float)$taxCalc['provincial_tax'], 2);
-							$deductionValues['tax'] = $infoPaystub[0]['tax'];
-						}
-						foreach($manualFields as $field){
-							if(array_key_exists($field, $deductionValues)){
-								$deductionValues[$field] = $infoPaystub[0][$field];
-							}
-						}
-						$isManual = fn($field) => in_array($field, $manualFields);
-						$taxesManual = $isManual('tax');
-						//ER CPP = EE CPP, ER CPP2 = EE CPP2, ER EI = EE EI x 1.4 (con el valor del empleado, calculado o manual)
-						$erValues = [
-							'er_cpp'  => $deductionValues['ee_cpp'],
-							'er_cpp2' => $deductionValues['ee_cpp2'],
-							'er_ei'   => $deductionValues['ee_ei'] === null ? null : round((float)$deductionValues['ee_ei'] * 1.4, 2),
-						];
-						if($paystubCommitted){
-							$erValues = ['er_cpp' => $infoPaystub[0]['er_cpp'], 'er_cpp2' => $infoPaystub[0]['er_cpp2'], 'er_ei' => $infoPaystub[0]['er_ei']];
-						}
-
-						//fila del empleado: valor calculado con opcion de editarlo a mano
-						//$note = false: el calculado ya se muestra en la formula de la fila (Total Tax)
-						$deductionCell = function($field, $note = true) use ($deductionValues, $calcValues, $isManual, $money, $paystubCommitted, $idUser){
-							$manual = $isManual($field);
-							return '<input type="text" id="' . $field . '_' . $idUser . '" name="' . $field . '" value="' . $money($deductionValues[$field]) . '"'
-								. ' data-calc="' . $money($calcValues[$field]) . '" class="calc-value ee-value' . ($manual ? ' manual-on' : '') . '" placeholder="—"' . ($manual ? '' : ' readonly') . ' >'
-								. ($note ? '<p class="help-block calc-formula manual-note" style="' . ($manual && !$paystubCommitted ? '' : 'display:none') . '">Calculated: <span>' . ($calcValues[$field] === null ? '—' : '$ ' . $money($calcValues[$field])) . '</span></p>' : '');
-						};
-						$deductionLabel = function($field, $label, $editable = true) use ($isManual, $paystubCommitted, $idUser){
-							$manual = $isManual($field);
-							$html = '<b>' . $label . '</b> <small class="text-muted calc-label">' . ($manual ? '(manual)' : '(calculated)') . '</small>';
-							if(!$editable){
-								return $html;
-							}
-							return $html
-								. ' <label class="manual-toggle" title="Edit the value manually"><input type="checkbox" name="manual[]" value="' . $field . '" class="manual-check" data-user="' . $idUser . '"'
-								. ($manual ? ' checked' : '') . ($paystubCommitted ? ' disabled' : '') . '> Edit</label>';
-						};
+						//CPP, CPP2, EI y TAX calculados (compartido con el bono)
+						include __DIR__ . '/paystub_taxes_calc.php';
 
 					?>
 						<?php
@@ -712,82 +572,7 @@
 												</tr>
 											</thead>
 											<tbody>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('ee_cpp', 'CPP'); ?>
-														<p class="help-block calc-formula formula-ee-cpp"><?php echo $formulas['ee_cpp']; ?></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('ee_cpp'); ?></td>
-													<td class="text-right">
-														<input type="text" value="<?php echo $money($erValues['er_cpp']); ?>" class="calc-value er-cpp" placeholder="—" readonly >
-														<p class="help-block calc-formula"><?php echo $formulas['ee_cpp'] !== '' || $isManual('ee_cpp') ? '= EE CPP' : ''; ?></p>
-													</td>
-												</tr>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('ee_cpp2', 'CPP2'); ?>
-														<p class="help-block calc-formula formula-ee-cpp2"><?php echo $formulas['ee_cpp2']; ?></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('ee_cpp2'); ?></td>
-													<td class="text-right">
-														<input type="text" value="<?php echo $money($erValues['er_cpp2']); ?>" class="calc-value er-cpp2" placeholder="—" readonly >
-														<p class="help-block calc-formula"><?php echo $formulas['ee_cpp2'] !== '' || $isManual('ee_cpp2') ? '= EE CPP2' : ''; ?></p>
-													</td>
-												</tr>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('ee_ei', 'EI'); ?>
-														<p class="help-block calc-formula formula-ee-ei"><?php echo $formulas['ee_ei']; ?></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('ee_ei'); ?></td>
-													<td class="text-right">
-														<input type="text" value="<?php echo $money($erValues['er_ei']); ?>" class="calc-value er-ei" placeholder="—" readonly >
-														<p class="help-block calc-formula"><?php echo $formulas['ee_ei'] !== '' || $isManual('ee_ei') ? '= EE EI x 1.4' : ''; ?></p>
-													</td>
-												</tr>
-												<tr>
-													<td style="vertical-align:middle">
-														<label class="control-label" for="claim_code_<?php echo $idUser; ?>" style="margin:0">Claim code:</label>
-														<p class="help-block calc-formula">Column of the CRA tax tables (TD1). CC 1 by default.</p>
-													</td>
-													<td class="text-right">
-														<select id="claim_code_<?php echo $idUser; ?>" name="claim_code" class="form-control input-sm claim-code" data-user="<?php echo $idUser; ?>" <?php echo $paystubCommitted ? 'disabled' : ''; ?>>
-															<?php for ($cc = 0; $cc <= \App\Libraries\TaxTableCalculator::MAX_CLAIM_CODE; $cc++) { ?>
-																<option value="<?php echo $cc; ?>" <?php echo $cc == $claimCode ? 'selected' : ''; ?>>CC <?php echo $cc; ?></option>
-															<?php } ?>
-														</select>
-													</td>
-													<td></td>
-												</tr>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('federal_tax', 'Federal Tax', false); ?>
-														<p class="help-block calc-formula formula-federal-tax"><?php echo $formulas['federal_tax']; ?></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('federal_tax'); ?></td>
-													<td></td>
-												</tr>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('provincial_tax', 'Provincial Tax', false); ?>
-														<p class="help-block calc-formula formula-provincial-tax"><?php echo $formulas['provincial_tax']; ?></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('provincial_tax'); ?></td>
-													<td></td>
-												</tr>
-												<tr>
-													<td>
-														<?php echo $deductionLabel('tax', 'Total Tax'); ?>
-														<p class="help-block calc-formula formula-tax">Calculated: Federal + Provincial = <span><?php echo $calcValues['tax'] === null ? '—' : '$ ' . $money($calcValues['tax']); ?></span></p>
-													</td>
-													<td class="text-right"><?php echo $deductionCell('tax', false); ?></td>
-													<td></td>
-												</tr>
-												<tr>
-													<td style="vertical-align:middle"><label class="control-label" for="gwl_deductions" style="margin:0">GWL Deductions: *</label></td>
-													<td class="text-right"><input type="text" id="gwl_deductions" value="<?php echo $infoPaystub?$infoPaystub[0]['gwl_deductions']:""; ?>" name="gwl_deductions" class="form-control input-sm text-right" placeholder="GWL Deductions" required ></td>
-													<td></td>
-												</tr>
+												<?php include __DIR__ . '/paystub_taxes_rows.php'; ?>
 											</tbody>
 										</table>
 
@@ -858,52 +643,7 @@
 								</div>
 								<div class="panel-body">
 								<?php if($infoPaystub){ ?>
-									<p class="text-muted small" style="margin-bottom:8px">
-										<i class="fa fa-user"></i> Reviewed by <b><?php echo esc($infoPaystub[0]['name']); ?></b> · <?php echo $infoPaystub[0]['paystub_date_issue']; ?>
-									</p>
-
-									<table class="table table-condensed result-summary">
-										<thead>
-											<tr>
-												<th></th>
-												<th class="text-right">Current</th>
-												<th class="text-right">YTD</th>
-											</tr>
-										</thead>
-										<tbody>
-											<tr>
-												<td>Total Pay</td>
-												<td class="text-right"><?php echo $m($infoPaystub[0]['gross_salary']); ?></td>
-												<td class="text-right text-muted"><?php echo $m($ytdVal('total_year_gross_salary')); ?></td>
-											</tr>
-											<tr>
-												<td>Taxes</td>
-												<td class="text-right">− <?php echo $m($infoPaystub[0]['ee_total_taxes']); ?></td>
-												<td class="text-right text-muted"><?php echo $m($ytdVal('total_year_ee_total_taxes')); ?></td>
-											</tr>
-											<tr>
-												<td>Deductions</td>
-												<td class="text-right">− <?php echo $m($infoPaystub[0]['gwl_deductions']); ?></td>
-												<td class="text-right text-muted"><?php echo $m($ytdVal('total_year_gwl_deductions')); ?></td>
-											</tr>
-											<tr class="net-pay">
-												<td>Net Pay</td>
-												<td class="text-right"><?php echo $m($infoPaystub[0]['net_pay']); ?></td>
-												<td></td>
-											</tr>
-										</tbody>
-									</table>
-
-									<div class="remittance-box">
-										<div class="clearfix">
-											<span class="pull-left"><b>Remittance</b></span>
-											<span class="pull-right"><b><?php echo $m($infoPaystub[0]['remittance']); ?></b></span>
-										</div>
-										<div class="calc-formula">
-											EE CPP + ER CPP + EE CPP2 + ER CPP2 + EE EI + ER EI + TAX<br>
-											<?php echo implode(' + ', array_map(fn($k) => number_format((float)$infoPaystub[0][$k], 2), ['ee_cpp', 'er_cpp', 'ee_cpp2', 'er_cpp2', 'ee_ei', 'er_ei', 'tax'])); ?>
-										</div>
-									</div>
+									<?php include __DIR__ . '/paystub_result_summary.php'; ?>
 								<?php }else{ ?>
 									<div class="text-center text-muted" style="padding:15px 10px">
 										<i class="fa fa-file-text-o fa-2x"></i>
@@ -1057,101 +797,10 @@ $(document).on('input', '[id^=quickbooks_gross_salary_]', function () {
 	cppTimer[idUser] = setTimeout(function () { recalculateCpp(idUser); }, 400);
 });
 
-// Al cambiar el claim code se recalculan Federal y Provincial tax
-$(document).on('change', '.claim-code', function () {
-	recalculateCpp($(this).data('user'));
-});
-
-// CPP, CPP2, EI y Total Tax del empleado: "Edit" permite cambiar el valor calculado a mano
-$(document).on('change', '.manual-check', function () {
-	var form = $(this).closest('form');
-	var row = $(this).closest('tr');
-	var input = form.find('[name=' + $(this).val() + ']');
-	var manual = $(this).is(':checked');
-
-	input.prop('readonly', !manual).toggleClass('manual-on', manual);
-	if (!manual) {
-		input.val(input.attr('data-calc'));
-	}
-	row.find('.calc-label').text(manual ? '(manual)' : '(calculated)');
-	row.find('.manual-note').toggle(manual);
-	updateEmployer(form);
-	if (manual) {
-		input.focus().select();
-	}
-});
-
-// al editar un valor del empleado se actualizan los del employer
-$(document).on('input', '.deductions-table .ee-value', function () {
-	updateEmployer($(this).closest('form'));
-});
-
-function isManual(form, field) {
-	return form.find('.manual-check[value=' + field + ']').is(':checked');
-}
-
-function setCalculated(form, field, value) {
-	var input = form.find('[name=' + field + ']');
-	input.attr('data-calc', value);
-	input.closest('td').find('.manual-note span').text(value === '' ? '—' : '$ ' + value);
-	if (!isManual(form, field)) {
-		input.val(value);
-	}
-}
-
-// ER CPP = EE CPP, ER CPP2 = EE CPP2, ER EI = EE EI x 1.4
-function updateEmployer(form) {
-	var amount = function (field) {
-		var value = parseFloat(form.find('[name=' + field + ']').val());
-		return isNaN(value) ? null : value;
-	};
-	var money = function (value) {
-		return value === null ? '' : (Math.round(value * 100) / 100).toFixed(2);
-	};
-	var eeEi = amount('ee_ei');
-	form.find('.er-cpp').val(money(amount('ee_cpp')));
-	form.find('.er-cpp2').val(money(amount('ee_cpp2')));
-	form.find('.er-ei').val(money(eeEi === null ? null : eeEi * 1.4));
-
-	//el error de las tablas de impuestos no aplica si el Total Tax se ingresa a mano
-	var taxError = form.find('.tax-error');
-	taxError.toggle(!!taxError.attr('data-error') && !isManual(form, 'tax'));
-}
-
-function recalculateCpp(idUser) {
-	var form = $('#paystub_' + idUser);
+// Gross Salary del paystub regular: sin confirmar QuickBooks se usa el calculado
+function paystubGross(idUser) {
 	var check = $('.quickbooks-check[data-user=' + idUser + ']:checked');
-	//sin confirmar QuickBooks se usa el Gross calculado
-	var gross = check.val() == 2 ? $('#quickbooks_gross_salary_' + idUser).val() : $('.quickbooks-check[data-user=' + idUser + '][value=1]').data('gross');
-
-	if (gross === '' || gross === undefined || isNaN(gross)) {
-		return;
-	}
-	$.ajax({
-		type: 'POST',
-		url: base_url + 'payroll/calculateCpp',
-		data: {'idUser': idUser, 'year': form.find('[name=hddYear]').val(), 'gross': gross, 'claimCode': form.find('[name=claim_code]').val()},
-		dataType: 'json',
-		cache: false,
-		success: function (resp) {
-			if (resp.status === 'success') {
-				//los campos editados a mano conservan su valor; solo se actualiza el calculado de referencia
-				$.each(['ee_cpp', 'ee_cpp2', 'ee_ei', 'federal_tax', 'provincial_tax'], function (i, field) {
-					setCalculated(form, field, resp[field]);
-				});
-				//Total Tax calculado = Federal + Provincial
-				var taxCalc = resp.federal_tax === '' ? '' : (Math.round((parseFloat(resp.federal_tax) + parseFloat(resp.provincial_tax || 0)) * 100) / 100).toFixed(2);
-				setCalculated(form, 'tax', taxCalc);
-				form.find('.formula-tax span').text(taxCalc === '' ? '—' : '$ ' + taxCalc);
-				form.find('.formula-ee-cpp').html(resp.formulas.ee_cpp);
-				form.find('.formula-ee-cpp2').html(resp.formulas.ee_cpp2);
-				form.find('.formula-ee-ei').html(resp.formulas.ee_ei);
-				form.find('.formula-federal-tax').html(resp.formulas.federal_tax);
-				form.find('.formula-provincial-tax').html(resp.formulas.provincial_tax);
-				form.find('.tax-error').attr('data-error', resp.tax_error || '').find('small').text(resp.tax_error || '');
-				updateEmployer(form);
-			}
-		}
-	});
+	return check.val() == 2 ? $('#quickbooks_gross_salary_' + idUser).val() : $('.quickbooks-check[data-user=' + idUser + '][value=1]').data('gross');
 }
 </script>
+<?php include __DIR__ . '/paystub_taxes_js.php'; ?>

@@ -65,7 +65,8 @@
 				//buscar por perido y por usuario si ya tiene guardado el paystub
 				$arrParam = array(
 					"idEmployee" => $lista['fk_id_user'],
-					"idPeriod" => $idPeriod
+					"idPeriod" => $idPeriod,
+					"paystubType" => PAYSTUB_REGULAR
 				);
 				$infoPaystub = $generalModel->get_paystub_by_period($arrParam);
 

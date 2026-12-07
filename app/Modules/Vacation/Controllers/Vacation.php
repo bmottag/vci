@@ -22,11 +22,8 @@ class Vacation extends BaseController
 	 */
 	public function index()
 	{
-			$arrParam = [];
-			if (session()->get('rol') == ID_ROL_BASIC) {
-				$arrParam['idEmployee'] = true;
-			}
-			$data['vacationList'] = $this->generalModel->get_vacation($arrParam);
+			// Pantalla personal: cada usuario ve solo sus propias solicitudes, sea cual sea su rol
+			$data['vacationList'] = $this->generalModel->get_vacation(['idEmployee' => true]);
 			return $this->render('App\Modules\Vacation\Views\vacation_list', $data);
 	}
 

@@ -53,8 +53,8 @@ $(function(){
 							<span class="glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Bank Time list
 						</a>
 					<?php } else { ?>
-						<a class="btn btn-primary btn-xs" href="<?php echo base_url(session()->get('dashboardURL')); ?>">
-							<span class="glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go to Dashboard
+						<a class="btn btn-primary btn-xs" href="<?php echo base_url('payroll/myPaystubs'); ?>">
+							<span class="glyphicon glyphicon-chevron-left" aria-hidden="true"></span> My Paystubs
 						</a>
 					<?php } ?>
 					<i class="fa fa-university fa-fw"></i> <b>BANK TIME - <?php echo esc(strtoupper($employeeName)); ?></b>

@@ -26,11 +26,16 @@
 	$payDate  = $fecha($paystub['paystub_date_issue']);
 	$netPay   = $money($paystub['net_pay']);
 	$rate     = (float)$paystub['employee_rate_paystub'];
+	//Bonus: el Gross Salary es el bono (sin horas); el Bank Time Bonus se paga como horas regulares + vacaciones
+	$bonus    = $paystub['paystub_type'] == PAYSTUB_BONUS ? (float)$paystub['gross_salary'] : 0;
+	//Bank Time Bonus: no hay horas trabajadas, se muestran las horas pagadas del banco
+	$totalHours = $paystub['paystub_type'] == PAYSTUB_BANK_TIME_BONUS ? $paystub['total_regular_hours'] : $paystub['total_worked_hours'];
 
 	//memo: "Payroll Period Aug 16 - 29, 2026" (con mes en ambos extremos si cambia)
 	$start = strtotime($paystub['date_start']);
 	$end   = strtotime($paystub['date_finish']);
-	$memo  = 'Payroll Period ' . date('M j', $start) . ' - '
+	$memo  = ($paystub['paystub_type'] == PAYSTUB_BONUS ? 'Bonus - ' : ($paystub['paystub_type'] == PAYSTUB_BANK_TIME_BONUS ? 'Bank Time Bonus - ' : ''))
+		. 'Payroll Period ' . date('M j', $start) . ' - '
 		. (date('m', $start) == date('m', $end) ? date('j', $end) : date('M j', $end))
 		. ', ' . date('Y', $end);
 
@@ -112,7 +117,7 @@
 		<tr><td width="60%" style="' . $label . '">Period Beginning</td><td width="40%" align="right" style="font-size:8pt;">' . $fecha($paystub['date_start']) . '</td></tr>
 		<tr><td width="60%" style="' . $label . '">Period Ending</td><td width="40%" align="right" style="font-size:8pt;">' . $fecha($paystub['date_finish']) . '</td></tr>
 		<tr><td width="60%" style="' . $label . '">Pay Date</td><td width="40%" align="right" style="font-size:8pt;">' . $payDate . '</td></tr>
-		<tr><td width="60%" style="' . $label . '">Total Hours</td><td width="40%" align="right" style="font-size:8pt; font-weight:bold;">' . $n($paystub['total_worked_hours']) . '</td></tr>
+		<tr><td width="60%" style="' . $label . '">Total Hours</td><td width="40%" align="right" style="font-size:8pt; font-weight:bold;">' . $n($totalHours) . '</td></tr>
 	</table>';
 
 	$html .= '<table cellspacing="0" cellpadding="0" border="0">
@@ -169,7 +174,7 @@
 		. $row($payCols('Regular Pay', $n($paystub['total_regular_hours']), $n($rate), $n($paystub['cost_regular_salary']), $n($ytd['cost_regular_salary'])))
 		. $row($payCols('Overtime Pay', $n($paystub['total_overtime_hours']), $n($rate * 1.5), $n($paystub['cost_over_time']), $n($ytd['cost_over_time'])))
 		. $row($payCols('Vacation Pay', '-', '-', $n($paystub['cost_vacation_regular_salary']), $n($ytd['cost_vacation_regular_salary'])))
-		. $row($payCols('Bonus', '-', '-', $n(0), $n(0)))
+		. $row($payCols('Bonus', '-', '-', $n($bonus), $n($ytd['bonus'])))
 		. '</table>';
 
 	$dedCols = fn($a, $b, $c) => [[$a, '56%', 'left'], [$b, '22%', 'right'], [$c, '22%', 'right']];

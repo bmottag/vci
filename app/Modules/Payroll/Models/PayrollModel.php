@@ -699,8 +699,10 @@ class PayrollModel extends Model
 	 * @since 21/2/2022
 	 * @author BMOTTAG
 	 * @review 30/04/2026 - new CI4 version
+	 * @review 06/12/2026 - paystub_type (bonos) y devuelve el id del paystub
+	 * @return int|false
 	 */
-	public function savePaystub(array $post): bool
+	public function savePaystub(array $post)
 	{
 		$idUser            = session()->get('id');
 		$idPaytsub         = $post['hddIdPaytsub'] ?? '';
@@ -763,9 +765,10 @@ class PayrollModel extends Model
 			$data['paystub_fk_id_user']       = $idUser;
 			$data['fk_id_period']             = $post['hddIdPeriod'] ?? null;
 			$data['fk_id_employee']           = $post['hddIdUser'] ?? null;
-			return $this->db->table('payroll_paystub')->insert($data);
+			$data['paystub_type']             = (int)($post['paystubType'] ?? PAYSTUB_REGULAR);
+			return $this->db->table('payroll_paystub')->insert($data) ? (int)$this->db->insertID() : false;
 		} else {
-			return $this->db->table('payroll_paystub')->where('id_paystub', $idPaytsub)->update($data);
+			return $this->db->table('payroll_paystub')->where('id_paystub', $idPaytsub)->update($data) ? (int)$idPaytsub : false;
 		}
 	}
 
@@ -966,15 +969,35 @@ class PayrollModel extends Model
 	public function get_remittance_period(int $idPeriod, bool $includeDrafts): array
 	{
 		$builder = $this->db->table('payroll_paystub P');
-		$builder->select("P.id_paystub, P.fk_id_employee, P.employee_type_paystub, P.commit, " . implode(', ', array_map(fn($c) => "P.$c", self::REMITTANCE_COLUMNS)) . ",
+		$builder->select("P.id_paystub, P.fk_id_employee, P.paystub_type, P.employee_type_paystub, P.commit, " . implode(', ', array_map(fn($c) => "P.$c", self::REMITTANCE_COLUMNS)) . ",
 			CONCAT(U.first_name, ' ', U.last_name) employee");
 		$builder->join('user U', 'U.id_user = P.fk_id_employee', 'INNER');
 		$builder->where('P.fk_id_period', $idPeriod);
 		$builder->where('U.employee_subcontractor !=', 1);
 		$builder->whereIn('P.commit', $includeDrafts ? [1, 2] : [1]);
-		$builder->orderBy('P.employee_type_paystub, U.first_name, U.last_name', 'ASC');
+		$builder->orderBy('P.employee_type_paystub, U.first_name, U.last_name, P.id_paystub', 'ASC');
 
 		return $builder->get()->getResultArray();
+	}
+
+	/**
+	 * WCB acumulado: totales del ano desde el primer periodo hasta el periodo dado (incluido),
+	 * por tipo de empleado (1 = Field / Direct, 2 = Admin) y el total (employee_type_paystub = null)
+	 * @since 07/12/2026
+	 */
+	public function get_remittance_accumulated(int $year, string $untilDate, bool $includeDrafts): array
+	{
+		$sums   = implode(', ', array_map(fn($c) => "COALESCE(SUM(P.$c), 0) $c", self::REMITTANCE_COLUMNS));
+		$commit = $includeDrafts ? '1, 2' : '1';
+
+		$sql = "SELECT P.employee_type_paystub, COUNT(DISTINCT P.fk_id_employee) employees, $sums
+				FROM payroll_paystub P
+				INNER JOIN user U ON U.id_user = P.fk_id_employee
+				INNER JOIN payroll_period X ON X.id_period = P.fk_id_period
+				WHERE X.year_period = ? AND X.date_start <= ? AND U.employee_subcontractor != 1 AND P.commit IN ($commit)
+				GROUP BY P.employee_type_paystub WITH ROLLUP";
+
+		return $this->db->query($sql, [$year, $untilDate])->getResultArray();
 	}
 
 	/**
@@ -987,7 +1010,7 @@ class PayrollModel extends Model
 		$commit = $includeDrafts ? '1, 2' : '1';
 
 		$sql = "SELECT X.id_period, X.date_start, X.date_finish,
-					COUNT(S.id_paystub) employees, COALESCE(SUM(S.commit = 2), 0) drafts, $sums
+					COUNT(DISTINCT S.fk_id_employee) employees, COALESCE(SUM(S.commit = 2), 0) drafts, $sums
 				FROM payroll_period X
 				LEFT JOIN (
 					SELECT P.*
@@ -1080,6 +1103,27 @@ class PayrollModel extends Model
 	}
 
 	/**
+	 * My Paystubs: anos ya terminados (antes de $currentYear) en que el empleado tiene T4:
+	 * con paystubs generados y sin borradores pendientes
+	 * @since 07/12/2026
+	 */
+	public function get_employee_t4_years(int $idUser, int $currentYear): array
+	{
+		return $this->db->table('payroll_paystub P')
+			->select('X.year_period year, SUM(P.commit = 1) paystubs, SUM(P.commit = 2) drafts', false)
+			->join('payroll_period X', 'X.id_period = P.fk_id_period', 'INNER')
+			->where('P.fk_id_employee', $idUser)
+			->where('X.year_period <', $currentYear)
+			->whereIn('P.commit', [1, 2])
+			->groupBy('X.year_period')
+			->having('paystubs >', 0)
+			->having('drafts', 0)
+			->orderBy('X.year_period', 'DESC')
+			->get()
+			->getResultArray();
+	}
+
+	/**
 	 * T4: guarda los datos del empleado de las casillas 45 y 28
 	 * @since 25/11/2026
 	 */
@@ -1096,27 +1140,74 @@ class PayrollModel extends Model
 
 	/**
 	 * YTD de un paystub: suma los paystubs generados (commit = 1) del empleado en el mismo año
-	 * hasta ese periodo inclusive; si el paystub es borrador tambien suma sus propios valores
+	 * hasta ese paystub inclusive (en el mismo periodo, los de id menor); si es borrador tambien suma sus propios valores.
+	 * "bonus" = Gross de los bonos (PAYSTUB_BONUS)
 	 * @since 06/12/2026
 	 */
 	public function get_paystub_ytd(array $paystub): array
 	{
 		$columns = ['cost_regular_salary', 'cost_over_time', 'cost_vacation_regular_salary', 'gross_salary',
 			'ee_cpp', 'ee_cpp2', 'ee_ei', 'tax', 'ee_total_taxes', 'gwl_deductions'];
-		$sums    = implode(', ', array_map(fn($c) => "COALESCE(SUM(P.$c), 0) $c", $columns));
+		$sums    = implode(', ', array_map(fn($c) => "COALESCE(SUM(P.$c), 0) $c", $columns))
+			. ', COALESCE(SUM(IF(P.paystub_type = ' . PAYSTUB_BONUS . ', P.gross_salary, 0)), 0) bonus';
 
 		$row = $this->db->table('payroll_paystub P')
 			->select($sums, false)
 			->join('payroll_period X', 'X.id_period = P.fk_id_period', 'INNER')
 			->where('P.fk_id_employee', $paystub['fk_id_employee'])
 			->where('X.year_period', date('Y', strtotime($paystub['date_start'])))
-			->where('X.date_start <=', $paystub['date_start'])
+			->groupStart()
+				->where('X.date_start <', $paystub['date_start'])
+				->orGroupStart()
+					->where('X.date_start', $paystub['date_start'])
+					->where('P.id_paystub <=', $paystub['id_paystub'])
+				->groupEnd()
+			->groupEnd()
 			->groupStart()
 				->where('P.commit', 1)
 				->orWhere('P.id_paystub', $paystub['id_paystub'])
 			->groupEnd()
 			->get()->getRowArray();
 
-		return array_map('floatval', $row ?? array_fill_keys($columns, 0));
+		return array_map('floatval', $row ?? array_fill_keys(array_merge($columns, ['bonus']), 0));
+	}
+
+	/**
+	 * Empleados activos con bank time activo y horas en el banco, para el Bank Time Bonus
+	 * @since 06/12/2026
+	 * @return array [id_user, employee, balance]
+	 */
+	public function get_bank_time_bonus_employees(): array
+	{
+		$last = $this->db->table('payroll_bank_time')
+			->select('MAX(id_bank_time)', false)
+			->groupBy('fk_id_employee')
+			->getCompiledSelect();
+
+		return $this->db->table('user U')
+			->select("U.id_user, CONCAT(U.first_name, ' ', U.last_name) employee, B.balance")
+			->join('payroll_bank_time B', "B.fk_id_employee = U.id_user AND B.id_bank_time IN ($last)", 'INNER', false)
+			->where('U.state', 1)
+			->where('U.bank_time', 1)
+			->where('U.employee_subcontractor', 2)
+			->where('B.balance >', 0)
+			->orderBy('U.first_name, U.last_name', 'ASC')
+			->get()
+			->getResultArray();
+	}
+
+	/**
+	 * Borra un bono en borrador (commit 2); los paystubs regulares y los generados no se borran
+	 * @since 06/12/2026
+	 */
+	public function deleteBonusDraft(int $idPaystub): bool
+	{
+		$this->db->table('payroll_paystub')
+			->where('id_paystub', $idPaystub)
+			->where('commit', 2)
+			->whereIn('paystub_type', [PAYSTUB_BONUS, PAYSTUB_BANK_TIME_BONUS])
+			->delete();
+
+		return $this->db->affectedRows() > 0;
 	}
 }

@@ -1678,7 +1678,11 @@ class GeneralModel extends Model
 		if (array_key_exists('year', $arrData)) {
 			$builder->where('X.year_period', $arrData['year']);
 		}
-		$builder->orderBy('W.first_name, W.last_name, P.fk_id_period', 'ASC');
+		//paystubType: PAYSTUB_REGULAR, o un arreglo de tipos (bonos)
+		if (array_key_exists('paystubType', $arrData)) {
+			$builder->whereIn('P.paystub_type', (array)$arrData['paystubType']);
+		}
+		$builder->orderBy('W.first_name, W.last_name, X.date_start, P.id_paystub', 'ASC');
 
 		$result = $builder->get()->getResultArray();
 		return !empty($result) ? $result : false;
@@ -1720,6 +1724,7 @@ class GeneralModel extends Model
 		return $this->db->table('payroll_bank_time')->insert([
 			'fk_id_period'    => $arrData['idPeriod'],
 			'fk_id_employee'  => $arrData['idEmployee'],
+			'fk_id_paystub'   => $arrData['idPaystub'] ?? null,
 			'time_in'         => $arrData['bankTimeAdd'],
 			'time_out'        => $arrData['bankTimeSubtract'],
 			'balance'         => $arrData['bankNewBalance'],
@@ -1806,6 +1811,9 @@ class GeneralModel extends Model
 		}
 		if (array_key_exists('idPeriod', $arrData)) {
 			$builder->where('T.fk_id_period', $arrData['idPeriod']);
+		}
+		if (array_key_exists('idPaystub', $arrData)) {
+			$builder->where('T.fk_id_paystub', $arrData['idPaystub']);
 		}
 
 		$builder->orderBy('id_bank_time', 'DESC');
