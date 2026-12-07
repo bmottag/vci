@@ -48,6 +48,11 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->match(['GET', 'POST'], 'reviewPaystubs',      'Payroll::reviewPaystubs');
     $routes->match(['GET', 'POST'], 'reviewYearly',        'Payroll::reviewYearly');
     $routes->get('remittance',                             'Payroll::remittance');
+    $routes->get('t4',                                     'Payroll::t4');
+    $routes->get('t4PDF',                                  'Payroll::t4PDF');
+    $routes->get('t4XLS',                                  'Payroll::t4XLS');
+    $routes->post('cargarModalT4Employee',                 'Payroll::cargarModalT4Employee');
+    $routes->post('save_t4_employee',                      'Payroll::save_t4_employee');
     $routes->get('bankTime',                               'Payroll::bankTime');
     $routes->get('bankTimeHistory/(:num)',                 'Payroll::bankTimeHistory/$1');
     $routes->get('myBankTime',                             'Payroll::myBankTime');

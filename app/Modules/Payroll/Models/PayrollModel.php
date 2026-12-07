@@ -1050,4 +1050,47 @@ class PayrollModel extends Model
 			->get()
 			->getResultArray();
 	}
+
+	/**
+	 * T4: totales del ano por empleado con los paystubs generados (commit 1) de los periodos del ano,
+	 * sin subcontratistas. "drafts" cuenta los borradores, que no se suman.
+	 * @since 25/11/2026
+	 */
+	public function get_t4_employees(int $year, ?int $idUser = null): array
+	{
+		$columns = ['gross_salary', 'ee_cpp', 'ee_cpp2', 'ee_ei', 'tax', 'gwl_deductions'];
+		$sums    = implode(', ', array_map(fn($c) => "ROUND(SUM(IF(P.commit = 1, P.$c, 0)), 2) $c", $columns));
+
+		$builder = $this->db->table('payroll_paystub P');
+		$builder->select("U.id_user, U.first_name, U.last_name, U.social_insurance, U.address, U.postal_code, U.state,
+			U.t4_dental_code, U.t4_cpp_exempt, U.t4_ei_exempt,
+			SUM(P.commit = 1) paystubs, SUM(P.commit = 2) drafts, $sums", false);
+		$builder->join('payroll_period X', 'X.id_period = P.fk_id_period', 'INNER');
+		$builder->join('user U', 'U.id_user = P.fk_id_employee', 'INNER');
+		$builder->where('X.year_period', $year);
+		$builder->where('U.employee_subcontractor !=', 1);
+		$builder->whereIn('P.commit', [1, 2]);
+		if ($idUser) {
+			$builder->where('U.id_user', $idUser);
+		}
+		$builder->groupBy('U.id_user');
+		$builder->orderBy('U.last_name, U.first_name', 'ASC');
+
+		return $builder->get()->getResultArray();
+	}
+
+	/**
+	 * T4: guarda los datos del empleado de las casillas 45 y 28
+	 * @since 25/11/2026
+	 */
+	public function saveT4Employee(int $idUser, ?int $dentalCode, int $cppExempt, int $eiExempt): bool
+	{
+		return $this->db->table('user')
+			->where('id_user', $idUser)
+			->update([
+				't4_dental_code' => $dentalCode,
+				't4_cpp_exempt'  => $cppExempt,
+				't4_ei_exempt'   => $eiExempt,
+			]);
+	}
 }

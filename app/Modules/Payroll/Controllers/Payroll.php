@@ -1069,6 +1069,241 @@ class Payroll extends BaseController
 	}
 
 	/**
+	 * T4 slips del ano: revision de casillas por empleado, PDF y XLS
+	 * GET: year, box85 (1 = incluir Canada Life en la casilla 85)
+	 * @since 25/11/2026
+	 */
+	public function t4()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return redirect()->to(base_url(session()->get('dashboardURL')));
+		}
+
+		[$year, $box85] = $this->t4_params();
+		$rows = $this->t4_rows($year, $box85);
+
+		$total = array_fill_keys(['14', '16', '16A', '18', '22', '24', '26', '85'], 0.0);
+		foreach ($rows as $row) {
+			foreach ($total as $box => $value) {
+				$total[$box] += (float)($row['t4']['boxes'][$box] ?? $row['t4']['other'][$box] ?? 0);
+			}
+		}
+
+		$data = [
+			'year'      => $year,
+			'box85'     => $box85,
+			'rows'      => $rows,
+			'total'     => $total,
+			'employer'  => $this->t4_employer(),
+			'warnings'  => count(array_filter($rows, fn($r) => $r['t4']['warnings'])),
+			'hasCpp'    => (bool)$this->payrollModel->get_cpp_settings(['year' => $year]),
+			'hasEi'     => (bool)$this->payrollModel->get_ei_settings(['year' => $year]),
+		];
+
+		return $this->render('App\Modules\Payroll\Views\t4_list', $data);
+	}
+
+	/**
+	 * T4: modal con los datos del empleado de las casillas 45 y 28
+	 * @since 25/11/2026
+	 */
+	public function cargarModalT4Employee()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return $this->response->setStatusCode(403);
+		}
+
+		$infoUser = $this->generalModel->get_user(['idUser' => (int)$this->request->getPost('idUser')]);
+		if (!$infoUser) {
+			return $this->response->setStatusCode(404);
+		}
+
+		return $this->response
+			->setContentType('text/html')
+			->setBody(view('App\Modules\Payroll\Views\modal_t4_employee', ['user' => $infoUser[0]]));
+	}
+
+	/**
+	 * T4: guardar codigo dental (45) y exenciones (28) del empleado
+	 * @since 25/11/2026
+	 */
+	public function save_t4_employee()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You do not have permission to change T4 data.']);
+		}
+
+		$idUser = (int)$this->request->getPost('hddIdUser');
+		$dental = (int)$this->request->getPost('dental_code');
+
+		if (!$this->generalModel->get_user(['idUser' => $idUser])) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Employee not found.']);
+		}
+		if (!isset(\App\Libraries\T4Calculator::DENTAL_CODES[$dental])) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Select the dental benefits code (box 45).']);
+		}
+
+		$saved = $this->payrollModel->saveT4Employee(
+			$idUser,
+			$dental,
+			$this->request->getPost('cpp_exempt') == 1 ? 1 : 0,
+			$this->request->getPost('ei_exempt') == 1 ? 1 : 0
+		);
+		if (!$saved) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Error saving the T4 data. Ask for help.']);
+		}
+
+		session()->setFlashdata('retornoExito', 'T4 data saved.');
+		return $this->response->setJSON(['status' => 'success']);
+	}
+
+	/**
+	 * T4: PDF de un empleado o de todos (descarga)
+	 * GET: year, employee (vacio = todos), box85
+	 * @since 25/11/2026
+	 */
+	public function t4PDF()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return redirect()->to(base_url(session()->get('dashboardURL')));
+		}
+
+		[$year, $box85] = $this->t4_params();
+		$idUser = (int)$this->request->getGet('employee') ?: null;
+		$rows   = $this->t4_rows($year, $box85, $idUser);
+
+		if (!$rows) {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> There are no generated paystubs for ' . $year . '.');
+			return redirect()->to(base_url('payroll/t4?year=' . $year . ($box85 ? '&box85=1' : '')));
+		}
+
+		$employer = $this->t4_employer();
+		$slip     = new \App\Libraries\T4SlipPdf('T4 ' . $year);
+		foreach ($rows as $row) {
+			$slip->addSlip($year, $employer, $row, $row['t4']);
+		}
+
+		$fileName = $idUser
+			? 'T4_' . $year . '_' . preg_replace('/[^A-Za-z0-9]+/', '_', trim($rows[0]['last_name'] . '_' . $rows[0]['first_name'])) . '.pdf'
+			: 'T4_' . $year . '_all_employees.pdf';
+
+		return $this->response
+			->setHeader('Content-Type', 'application/pdf')
+			->setHeader('Content-Disposition', 'attachment; filename="' . $fileName . '"')
+			->setBody($slip->output($fileName));
+	}
+
+	/**
+	 * T4: XLS con una fila por empleado y una columna por casilla
+	 * GET: year, box85
+	 * @since 25/11/2026
+	 */
+	public function t4XLS()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return redirect()->to(base_url(session()->get('dashboardURL')));
+		}
+
+		[$year, $box85] = $this->t4_params();
+		$rows = $this->t4_rows($year, $box85);
+
+		$headers = [
+			'Last name', 'First name', 'SIN (12)', 'Address', 'Province (10)',
+			'Employment income (14)', 'EE CPP (16)', 'EE CPP2 (16A)', 'EE EI (18)', 'Income tax (22)',
+			'EI insurable earnings (24)', 'CPP pensionable earnings (26)',
+			'CPP exempt (28)', 'EI exempt (28)', 'Dental code (45)', 'Canada Life (85)',
+			'Generated paystubs', 'Drafts', 'Warnings',
+		];
+
+		$spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+		$sheet       = $spreadsheet->getActiveSheet();
+		$sheet->setTitle('T4 ' . $year);
+		$sheet->fromArray($headers, null, 'A1');
+		$sheet->getStyle('A1:S1')->getFont()->setBold(true);
+
+		$line = 2;
+		foreach ($rows as $row) {
+			$b = $row['t4']['boxes'];
+			$sheet->fromArray([
+				$row['last_name'], $row['first_name'], $b['12'], trim($row['address'] . ' ' . $row['postal_code']), $b['10'],
+				$b['14'], $b['16'], $b['16A'], $b['18'], $b['22'], $b['24'], $b['26'],
+				$b['28']['cpp'] ? 'Yes' : '', $b['28']['ei'] ? 'Yes' : '', $b['45'], $row['t4']['other']['85'] ?? null,
+				(int)$row['paystubs'], (int)$row['drafts'], implode(' ', $row['t4']['warnings']),
+			], null, 'A' . $line, true);
+			$sheet->getCell('C' . $line)->setValueExplicit($b['12'], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+			$line++;
+		}
+
+		if ($rows) {
+			$last = $line - 1;
+			$sheet->setCellValue('A' . $line, 'TOTAL');
+			foreach (['F', 'G', 'H', 'I', 'J', 'K', 'L', 'P'] as $col) {
+				$sheet->setCellValue($col . $line, "=SUM({$col}2:{$col}{$last})");
+			}
+			$sheet->getStyle('A' . $line . ':S' . $line)->getFont()->setBold(true);
+			$sheet->getStyle('F2:L' . $line)->getNumberFormat()->setFormatCode('#,##0.00');
+			$sheet->getStyle('P2:P' . $line)->getNumberFormat()->setFormatCode('#,##0.00');
+		}
+		foreach (range('A', 'R') as $col) {
+			$sheet->getColumnDimension($col)->setAutoSize(true);
+		}
+
+		ob_start();
+		(new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save('php://output');
+		$content = ob_get_clean();
+
+		return $this->response
+			->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+			->setHeader('Content-Disposition', 'attachment;filename=T4_' . $year . '.xlsx')
+			->setHeader('Cache-Control', 'max-age=0')
+			->setBody($content);
+	}
+
+	/**
+	 * T4: ano (por defecto el actual) y casilla 85 del query string
+	 * @since 25/11/2026
+	 */
+	private function t4_params(): array
+	{
+		$year = (int)$this->request->getGet('year');
+		if ($year < 2022 || $year > (int)date('Y')) {
+			$year = (int)date('Y');
+		}
+		return [$year, $this->request->getGet('box85') == 1];
+	}
+
+	/**
+	 * T4: empleados del ano con sus casillas calculadas
+	 * @since 25/11/2026
+	 */
+	private function t4_rows(int $year, bool $box85, ?int $idUser = null): array
+	{
+		$cpp = $this->payrollModel->get_cpp_settings(['year' => $year]);
+		$ei  = $this->payrollModel->get_ei_settings(['year' => $year]);
+
+		$rows = [];
+		foreach ($this->payrollModel->get_t4_employees($year, $idUser) as $row) {
+			$row['t4'] = \App\Libraries\T4Calculator::calculate($row, $cpp ? $cpp[0] : null, $ei ? $ei[0] : null, $box85);
+			$rows[]    = $row;
+		}
+		return $rows;
+	}
+
+	/**
+	 * T4: datos del empleador (Config\T4, se pueden cambiar en .env)
+	 * @since 25/11/2026
+	 */
+	private function t4_employer(): array
+	{
+		$config = config(\Config\T4::class);
+		return [
+			'name'           => $config->employerName,
+			'address'        => array_values(array_filter(array_map('trim', explode('|', $config->employerAddress)))),
+			'businessNumber' => strtoupper(str_replace(' ', '', $config->businessNumber)),
+		];
+	}
+
+	/**
 	 * Roles que administran el bank time (los mismos de Generate Paystubs)
 	 * @since 25/11/2026
 	 */
