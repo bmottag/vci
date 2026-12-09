@@ -26,6 +26,41 @@ final class TaxTableCalculatorTest extends CIUnitTestCase
 		$this->assertSame(0.0, $rows[1]['cc10']);
 	}
 
+	public function testLeeCsvDeExcelEnEspanolConPuntoYComa(): void
+	{
+		// Excel en espanol: separador ";" y coma decimal
+		$rows = TaxTableCalculator::parseCsv("From;Less than;CC 0;CC 1;CC 2;CC 3;CC 4;CC 5;CC 6;CC 7;CC 8;CC 9;CC 10\r\n;801;*;0,00;;;;;;;;;\r\n801;805;96,35;0,40;;;;;;;;;\r\n805;1.809;97,00;1,05;;;;;;;;;\r\n");
+
+		$this->assertCount(3, $rows);
+		$this->assertSame(96.35, $rows[1]['cc0']);
+		$this->assertSame(0.4, $rows[1]['cc1']);
+		$this->assertSame(1809.0, $rows[2]['pay_less_than'], 'El punto es separador de miles');
+	}
+
+	public function testLeeTextoSeparadoPorTabuladores(): void
+	{
+		$rows = TaxTableCalculator::parseCsv("0\t801\t*\t.00\n801\t805\t96.35\t.40\n");
+
+		$this->assertCount(2, $rows);
+		$this->assertSame(805.0, $rows[1]['pay_less_than']);
+		$this->assertSame(0.4, $rows[1]['cc1']);
+	}
+
+	public function testLaTablaDescargadaSePuedeVolverASubir(): void
+	{
+		$rows = TaxTableCalculator::parseCsv("0,801,*,.00\n801,805,96.35,.40\n805,1005,97.00,1.05,.50\n");
+		$csv  = TaxTableCalculator::toCsv($rows);
+
+		$this->assertStringStartsWith("From,Less than,CC 0,CC 1,CC 2,CC 3,CC 4,CC 5,CC 6,CC 7,CC 8,CC 9,CC 10\r\n", $csv);
+		$this->assertStringContainsString("0.00,801.00,*,,,,,,,,,,\r\n", $csv);
+		$this->assertSame($rows, TaxTableCalculator::parseCsv($csv));
+	}
+
+	public function testLaPlantillaSoloTieneElEncabezado(): void
+	{
+		$this->assertSame("From,Less than,CC 0,CC 1,CC 2,CC 3,CC 4,CC 5,CC 6,CC 7,CC 8,CC 9,CC 10\r\n", TaxTableCalculator::toCsv([]));
+	}
+
 	public function testRechazaRangosConHueco(): void
 	{
 		$this->expectException(InvalidArgumentException::class);

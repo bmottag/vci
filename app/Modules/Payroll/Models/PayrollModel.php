@@ -649,6 +649,21 @@ class PayrollModel extends Model
 	}
 
 	/**
+	 * Todas las filas de una tabla de impuestos, en orden de rango (para descargarla como CSV)
+	 * @since 08/12/2026
+	 */
+	public function get_tax_table_rows(int $year, string $tableType): array
+	{
+		return $this->db->table('payroll_tax_table_rows R')
+			->select('R.*')
+			->join('payroll_tax_tables T', 'T.id_tax_table = R.fk_id_tax_table', 'INNER')
+			->where('T.year', $year)
+			->where('T.table_type', $tableType)
+			->orderBy('R.pay_from', 'ASC')
+			->get()->getResultArray();
+	}
+
+	/**
 	 * Guardar tabla de impuestos de un ano: reemplaza la anterior del mismo tipo
 	 * @since 27/10/2026
 	 */

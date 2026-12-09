@@ -80,7 +80,13 @@ $(function(){
 											<span class="label label-warning">Missing</span>
 										<?php } ?>
 									</td>
-									<td><small><?php echo $table ? esc($table['file_name']) : ''; ?></small></td>
+									<td>
+										<?php if ($table) { ?>
+											<a href="<?php echo base_url('payroll/taxTableCsv/' . $year . '/' . $type); ?>" title="Download the loaded table as CSV">
+												<span class="glyphicon glyphicon-download-alt" aria-hidden="true"></span> <small><?php echo esc($table['file_name']); ?></small>
+											</a>
+										<?php } ?>
+									</td>
 									<td class="text-right"><?php echo $table ? $table['total_rows'] : ''; ?></td>
 									<td class="text-right"><?php echo $table ? '$ ' . number_format($table['min_pay'], 2) . ' – $ ' . number_format($table['max_pay'], 2) : ''; ?></td>
 									<td class="text-center"><small><?php echo $table ? esc($table['name'] ?? '') . '<br>' . $table['date_issue'] : ''; ?></small></td>

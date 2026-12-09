@@ -1082,10 +1082,34 @@ class Payroll extends BaseController
 	{
 		$data['year']      = $this->request->getPost('year');
 		$data['tableType'] = $this->request->getPost('tableType');
+		$data['hasTable']  = (bool)$this->payrollModel->get_tax_tables(['year' => (int)$data['year'], 'tableType' => (string)$data['tableType']]);
 
 		return $this->response
 			->setContentType('text/html')
 			->setBody(view('App\Modules\Payroll\Views\modal_tax_table', $data));
+	}
+
+	/**
+	 * Descargar una tabla de impuestos como CSV: la cargada para ese ano y tipo,
+	 * o la plantilla (solo el encabezado) si todavia no hay ninguna
+	 * @since 08/12/2026
+	 */
+	public function taxTableCsv(int $year, string $tableType)
+	{
+		if (!in_array((int)session()->get('rol'), [ID_ROL_SUPER_ADMIN, ID_ROL_ACCOUNTING], true)) {
+			return redirect()->to(base_url('payroll/taxTables'));
+		}
+		if (!in_array($tableType, ['federal', 'provincial'], true)) {
+			throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+		}
+
+		$rows     = $this->payrollModel->get_tax_table_rows($year, $tableType);
+		$fileName = $rows ? "tax_table_{$tableType}_{$year}.csv" : "tax_table_{$tableType}_{$year}_template.csv";
+
+		return $this->response
+			->setContentType('text/csv; charset=utf-8')
+			->setHeader('Content-Disposition', 'attachment; filename="' . $fileName . '"')
+			->setBody(TaxTableCalculator::toCsv($rows));
 	}
 
 	/**

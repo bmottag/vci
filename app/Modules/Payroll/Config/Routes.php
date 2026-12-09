@@ -27,6 +27,7 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->get('taxTables',                              'Payroll::taxTables');
     $routes->post('cargarModalTaxTable',                   'Payroll::cargarModalTaxTable');
     $routes->post('save_tax_table',                        'Payroll::save_tax_table');
+    $routes->get('taxTableCsv/(:num)/(:alpha)',            'Payroll::taxTableCsv/$1/$2');
     $routes->get('payrollSearchForm',                      'Payroll::payrollSearchForm');
     $routes->post('payrollSearchForm',                     'Payroll::payrollSearchForm');
     $routes->get('payrollSearchForm/(:any)/(:any)/(:any)', 'Payroll::payrollSearchForm/$1/$2/$3');

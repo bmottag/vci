@@ -24,14 +24,19 @@ class TaxTableCalculator
 	 */
 	public static function parseCsv(string $content): array
 	{
-		$content = preg_replace('/^\xEF\xBB\xBF/', '', $content);
-		$lines   = preg_split('/\r\n|\r|\n/', $content);
-		$rows    = [];
-		$prevTo  = null;
+		$content   = preg_replace('/^\xEF\xBB\xBF/', '', $content);
+		$lines     = preg_split('/\r\n|\r|\n/', $content);
+		$delimiter = self::delimiter($lines);
+		$rows      = [];
+		$prevTo    = null;
 
 		foreach ($lines as $i => $line) {
 			$lineNumber = $i + 1;
-			$cells      = array_map(fn($cell) => trim((string)$cell), str_getcsv($line));
+			$cells      = array_map(fn($cell) => trim((string)$cell), str_getcsv($line, $delimiter, '"', ''));
+			// Excel en espanol guarda con ";", punto de miles y coma decimal (1.809 / 96,35)
+			if ($delimiter !== ',') {
+				$cells = array_map([self::class, 'spanishNumber'], $cells);
+			}
 			if (implode('', $cells) === '') {
 				continue;
 			}
@@ -112,6 +117,61 @@ class TaxTableCalculator
 			return '';
 		}
 		return sprintf('Pay %s in %s – %s · CC %d', number_format($gross, 2), number_format((float)$row['pay_from'], 0), number_format((float)$row['pay_less_than'], 0), $claimCode);
+	}
+
+	/**
+	 * Tabla cargada (o solo el encabezado, para la plantilla) como CSV con el formato que acepta parseCsv
+	 */
+	public static function toCsv(array $rows): string
+	{
+		$csv = 'From,Less than';
+		for ($cc = 0; $cc <= self::MAX_CLAIM_CODE; $cc++) {
+			$csv .= ',CC ' . $cc;
+		}
+		$csv .= "\r\n";
+
+		foreach ($rows as $row) {
+			$cells = [self::csvNumber($row['pay_from']), self::csvNumber($row['pay_less_than'])];
+			for ($cc = 0; $cc <= self::MAX_CLAIM_CODE; $cc++) {
+				$value   = $row['cc' . $cc];
+				$cells[] = $value === null ? '*' : ((float)$value == 0 ? '' : self::csvNumber($value));
+			}
+			$csv .= implode(',', $cells) . "\r\n";
+		}
+		return $csv;
+	}
+
+	private static function csvNumber($value): string
+	{
+		return number_format((float)$value, 2, '.', '');
+	}
+
+	/**
+	 * "1.809,50" -> "1809.50", "96,35" -> "96.35". Una coma seguida de 3 digitos (1,005) se deja: es de miles
+	 */
+	private static function spanishNumber(string $cell): string
+	{
+		$number = ltrim($cell, '$ ');
+		if (preg_match('/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/', $number) || preg_match('/^\d*,\d{1,2}$/', $number)) {
+			return str_replace(['.', ','], ['', '.'], $number);
+		}
+		return $cell;
+	}
+
+	/**
+	 * Separador del archivo:",", ";" (Excel en espanol) o tabulador, segun la primera linea con datos
+	 */
+	private static function delimiter(array $lines): string
+	{
+		foreach ($lines as $line) {
+			if (trim($line) === '') {
+				continue;
+			}
+			$counts = ["\t" => substr_count($line, "\t"), ';' => substr_count($line, ';'), ',' => substr_count($line, ',')];
+			arsort($counts);
+			return reset($counts) > 0 ? key($counts) : ',';
+		}
+		return ',';
 	}
 
 	private static function value(?array $row, int $claimCode): ?float
