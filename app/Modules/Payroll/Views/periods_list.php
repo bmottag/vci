@@ -92,13 +92,13 @@ $(function(){
 		var btn = this;
 		confirmAction(<?php echo $info ? "{
 			title: 'Regenerate periods $year?',
-			html: 'The periods of <b>$year</b> will be <b>deleted</b> and created again (24 semi-monthly periods).<br><br>Draft paystubs of $year will be deleted and the payroll records will be left without period until you assign them.',
+			html: 'The periods of <b>$year</b> will be <b>deleted</b> and created again (14-day periods, Sunday to Saturday).<br><br>Periods of another year that overlap the new dates are deleted too. Draft paystubs of those periods will be deleted and the payroll records will be left without period until you assign them.',
 			icon: 'warning',
 			confirmColor: '#d33',
 			confirmText: 'Yes, regenerate'
 		}" : "{
 			title: 'Generate periods $year?',
-			html: 'The 24 semi-monthly periods of <b>$year</b> will be created (1-15 and 16-end of month).',
+			html: 'The 14-day periods of <b>$year</b> will be created (Sunday to Saturday, usually 26 a year).<br><br>Periods of another year that overlap the new dates are deleted.',
 			icon: 'question',
 			confirmText: 'Yes, generate'
 		}"; ?>, function () {
@@ -110,7 +110,7 @@ $(function(){
 		var btn = this;
 		confirmAction({
 			title: "Assign periods?",
-			html: "Each payroll record of <b><?php echo $year; ?></b> will be assigned to the period of its start date.<br><br>Paid records are not changed.",
+			html: "Each payroll record between the first and last day of the periods of <b><?php echo $year; ?></b> will be assigned to the period of its start date.<br><br>Paid records are not changed.",
 			icon: "question",
 			confirmText: "Yes, assign"
 		}, function () {
@@ -155,7 +155,7 @@ $(function(){
 
 					<div class="alert alert-info">
 						<strong>Steps:</strong>
-						1) Generate the 24 periods of the year (1-15 and 16-end of month); they are created already approved.
+						1) Generate the periods of the year: 14 days from Sunday to Saturday, each one belongs to the year it ends in (usually 26, some years 27); they are created already approved.
 						2) Review the two weeks of each period. To edit where week 1 ends, set the period back to pending, edit it and approve it again.
 						3) Assign the period to the payroll records.
 						Paystubs can only be saved for approved periods.

@@ -356,6 +356,8 @@ class PayrollModel extends Model
 	 */
 	public function get_year_task_summary(int $year): array
 	{
+		[$from, $to] = $this->task_range($year);
+
 		$sql = "SELECT COUNT(*) total,
 					SUM(T.fk_id_weak_period = 0 OR W.id_period_weak IS NULL) unassigned,
 					SUM(T.period_status = 2) paid
@@ -363,7 +365,22 @@ class PayrollModel extends Model
 				LEFT JOIN payroll_period_weaks W ON W.id_period_weak = T.fk_id_weak_period
 				WHERE T.start >= ? AND T.start < ?";
 
-		return $this->db->query($sql, [$year . '-01-01', ($year + 1) . '-01-01'])->getRowArray();
+		return $this->db->query($sql, [$from, $to])->getRowArray();
+	}
+
+	/**
+	 * Rango [desde, hasta) de fechas de inicio de los registros de horas que caen en los periodos del ano.
+	 * Sin periodos usa el ano calendario.
+	 * @since 10/12/2026
+	 */
+	private function task_range(int $year): array
+	{
+		$range = $this->get_year_range($year);
+		if (!$range) {
+			return [$year . '-01-01', ($year + 1) . '-01-01'];
+		}
+
+		return [$range[0], date('Y-m-d', strtotime('+1 day', strtotime($range[1])))];
 	}
 
 	/**
@@ -380,23 +397,80 @@ class PayrollModel extends Model
 	}
 
 	/**
-	 * Genera los 24 periodos semimensuales del ano (1-15 y 16-fin de mes),
-	 * cada uno dividido en 2 semanas a la mitad. Los periodos quedan aprobados
-	 * desde que se generan. Si el ano ya tenia periodos
-	 * se borran junto con sus semanas y paystubs en borrador, y los registros
-	 * de horas quedan sin periodo (fk_id_weak_period = 0) para reasignarlos.
+	 * Primer y ultimo dia cubiertos por los periodos del ano (el primer periodo puede empezar en diciembre del ano anterior)
+	 * @since 10/12/2026
+	 * @return array{0: string, 1: string}|null
+	 */
+	public function get_year_range(int $year): ?array
+	{
+		$row = $this->db->table('payroll_period')
+			->select('MIN(date_start) date_start, MAX(date_finish) date_finish')
+			->where('year_period', $year)
+			->get()->getRowArray();
+
+		return $row && $row['date_start'] ? [$row['date_start'], $row['date_finish']] : null;
+	}
+
+	/**
+	 * Periodos de otros anos que se cruzan con las fechas de los periodos nuevos del ano
+	 * (ej: los periodos viejos de diciembre 2025 que pisa el primer periodo de 2026)
+	 * @since 10/12/2026
+	 */
+	public function get_overlapping_periods(int $year): array
+	{
+		$periods = \App\Libraries\PayPeriodCalendar::forYear($year);
+		if (!$periods) {
+			return [];
+		}
+
+		return $this->db->table('payroll_period')
+			->select('id_period, period, year_period')
+			->where('year_period !=', $year)
+			->where('date_start <=', end($periods)['finish'])
+			->where('date_finish >=', $periods[0]['start'])
+			->get()->getResultArray();
+	}
+
+	/**
+	 * Cantidad de paystubs generados (commit = 1) en los periodos dados
+	 * @since 10/12/2026
+	 */
+	public function count_generated_paystubs_periods(array $idPeriods): int
+	{
+		if (!$idPeriods) {
+			return 0;
+		}
+
+		return $this->db->table('payroll_paystub')
+			->whereIn('fk_id_period', $idPeriods)
+			->where('commit', 1)
+			->countAllResults();
+	}
+
+	/**
+	 * Genera los periodos del ano con la regla de PayPeriodCalendar (14 dias de domingo a sabado,
+	 * normalmente 26 por ano), cada uno con sus 2 semanas. Los periodos quedan aprobados desde que se generan.
+	 * Si el ano ya tenia periodos, o hay periodos de otro ano que se cruzan con las fechas nuevas,
+	 * se borran junto con sus semanas y paystubs en borrador, y los registros de horas quedan
+	 * sin periodo (fk_id_weak_period = 0) para reasignarlos.
 	 * @since 26/10/2026
+	 * @review 10/12/2026 - periodos de 14 dias (regla QuickBooks) en lugar de semimensuales
 	 */
 	public function generateYearPeriods(int $year): bool
 	{
+		$periods = \App\Libraries\PayPeriodCalendar::forYear($year);
+		if (!$periods) {
+			return false;
+		}
+
 		$approvedBy   = session()->get('id');
 		$approvedDate = date('Y-m-d H:i:s');
 
 		$this->db->transStart();
 
-		$oldPeriods = array_column(
-			$this->db->table('payroll_period')->select('id_period')->where('year_period', $year)->get()->getResultArray(),
-			'id_period'
+		$oldPeriods = array_merge(
+			array_column($this->db->table('payroll_period')->select('id_period')->where('year_period', $year)->get()->getResultArray(), 'id_period'),
+			array_column($this->get_overlapping_periods($year), 'id_period')
 		);
 
 		if ($oldPeriods) {
@@ -412,46 +486,34 @@ class PayrollModel extends Model
 			$this->db->table('payroll_period')->whereIn('id_period', $oldPeriods)->delete();
 		}
 
-		for ($month = 1; $month <= 12; $month++) {
-			$lastDay = (int)date('t', mktime(0, 0, 0, $month, 1, $year));
+		foreach ($periods as $p) {
+			$this->db->table('payroll_period')->insert([
+				'date_start'    => $p['start'],
+				'date_finish'   => $p['finish'],
+				'period'        => $p['start'] . ' - ' . $p['finish'],
+				'year_period'   => $year,
+				'approved'      => 1,
+				'approved_by'   => $approvedBy,
+				'approved_date' => $approvedDate,
+			]);
+			$idPeriod = $this->db->insertID();
 
-			foreach ([[1, 15], [16, $lastDay]] as [$dayStart, $dayFinish]) {
-				$start  = sprintf('%04d-%02d-%02d', $year, $month, $dayStart);
-				$finish = sprintf('%04d-%02d-%02d', $year, $month, $dayFinish);
-
-				// Mitad estimada: la primera semana se queda con el dia extra si el periodo es impar
-				$days       = $dayFinish - $dayStart + 1;
-				$weak1End   = sprintf('%04d-%02d-%02d', $year, $month, $dayStart + (int)ceil($days / 2) - 1);
-				$weak2Start = date('Y-m-d', strtotime('+1 day', strtotime($weak1End)));
-
-				$this->db->table('payroll_period')->insert([
-					'date_start'    => $start,
-					'date_finish'   => $finish,
-					'period'        => $start . ' - ' . $finish,
-					'year_period'   => $year,
-					'approved'      => 1,
-					'approved_by'   => $approvedBy,
-					'approved_date' => $approvedDate,
-				]);
-				$idPeriod = $this->db->insertID();
-
-				$this->db->table('payroll_period_weaks')->insertBatch([
-					[
-						'fk_id_period'     => $idPeriod,
-						'date_weak_start'  => $start,
-						'date_weak_finish' => $weak1End,
-						'period_weak'      => $start . ' - ' . $weak1End,
-						'weak_number'      => 1,
-					],
-					[
-						'fk_id_period'     => $idPeriod,
-						'date_weak_start'  => $weak2Start,
-						'date_weak_finish' => $finish,
-						'period_weak'      => $weak2Start . ' - ' . $finish,
-						'weak_number'      => 2,
-					],
-				]);
-			}
+			$this->db->table('payroll_period_weaks')->insertBatch([
+				[
+					'fk_id_period'     => $idPeriod,
+					'date_weak_start'  => $p['start'],
+					'date_weak_finish' => $p['weak1End'],
+					'period_weak'      => $p['start'] . ' - ' . $p['weak1End'],
+					'weak_number'      => 1,
+				],
+				[
+					'fk_id_period'     => $idPeriod,
+					'date_weak_start'  => $p['weak2Start'],
+					'date_weak_finish' => $p['finish'],
+					'period_weak'      => $p['weak2Start'] . ' - ' . $p['finish'],
+					'weak_number'      => 2,
+				],
+			]);
 		}
 
 		$this->db->transComplete();
@@ -504,7 +566,7 @@ class PayrollModel extends Model
 	}
 
 	/**
-	 * Asigna a cada registro de horas del ano la semana del periodo que contiene su fecha de inicio.
+	 * Asigna a cada registro de horas del ano (fechas cubiertas por sus periodos) la semana del periodo que contiene su fecha de inicio.
 	 * No toca registros ya pagados (period_status = 2). Si se pasa $idPeriod solo reasigna
 	 * los registros de ese periodo.
 	 * @since 26/10/2026
@@ -518,7 +580,7 @@ class PayrollModel extends Model
 				SET T.fk_id_weak_period = W.id_period_weak
 				WHERE T.start >= ? AND T.start < ?
 				AND T.period_status <> 2";
-		$binds = [$year, $year . '-01-01', ($year + 1) . '-01-01'];
+		$binds = array_merge([$year], $this->task_range($year));
 
 		if ($idPeriod) {
 			$sql    .= " AND P.id_period = ?";
@@ -537,7 +599,8 @@ class PayrollModel extends Model
 	public function get_cpp_settings(array $arrData = [])
 	{
 		$builder = $this->db->table('payroll_cpp_settings C');
-		$builder->select("C.*, CONCAT(U.first_name, ' ', U.last_name) name");
+		$builder->select("C.*, CONCAT(U.first_name, ' ', U.last_name) name,
+			(SELECT COUNT(*) FROM payroll_period P WHERE P.year_period = C.year) periods_per_year", false);
 		$builder->join('user U', 'U.id_user = C.fk_id_user', 'LEFT');
 
 		if (array_key_exists('idCppSetting', $arrData)) {

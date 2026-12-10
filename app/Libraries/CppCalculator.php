@@ -8,15 +8,27 @@ namespace App\Libraries;
  * CPP  = ROUND( MIN( MAX(0, (gross - exencion / periodos) * tasa), maximo_anual - CPP_acumulado ), 2 )
  * CPP2 = ROUND( MIN( MAX(0, MIN(acumulado + gross, YAMPE) - MAX(acumulado, YMPE)) * tasa_cpp2, maximo_cpp2 - CPP2_acumulado ), 2 )
  *
+ * periodos = periodos de pago del ano ($settings['periods_per_year'], normalmente 26; algunos anos 27).
  * El empleador aporta lo mismo que el empleado (ER = EE) en ambos.
  * @since 26/10/2026
+ * @review 10/12/2026 - periodos de 14 dias: el numero de periodos sale del ano
  */
 class CppCalculator
 {
-	public const PERIODS_PER_YEAR = 24;
+	/** Si el ano aun no tiene periodos generados */
+	public const PERIODS_PER_YEAR = 26;
 
 	/**
-	 * @param array $settings  fila de payroll_cpp_settings (tasas en %)
+	 * Periodos de pago del ano para dividir la exencion basica
+	 */
+	public static function periods(array $settings): int
+	{
+		$periods = (int)($settings['periods_per_year'] ?? 0);
+		return $periods > 0 ? $periods : self::PERIODS_PER_YEAR;
+	}
+
+	/**
+	 * @param array $settings  fila de payroll_cpp_settings (tasas en %), con periods_per_year
 	 * @param float $gross     ingreso pensionable del periodo (gross salary)
 	 * @param float $ytdGross  ingreso acumulado del ano antes de este periodo
 	 * @param float $ytdCpp    EE CPP acumulado del ano antes de este periodo
@@ -28,7 +40,7 @@ class CppCalculator
 		$rate     = (float)$settings['contribution_rate'] / 100;
 		$cpp2Rate = (float)$settings['cpp2_rate'] / 100;
 
-		$cpp = max(0, ($gross - (float)$settings['basic_exemption'] / self::PERIODS_PER_YEAR) * $rate);
+		$cpp = max(0, ($gross - (float)$settings['basic_exemption'] / self::periods($settings)) * $rate);
 		$cpp = min($cpp, max(0, (float)$settings['max_contribution'] - $ytdCpp));
 		$cpp = round($cpp, 2);
 
@@ -53,8 +65,8 @@ class CppCalculator
 		$rate     = (float)$settings['contribution_rate'];
 		$cpp2Rate = (float)$settings['cpp2_rate'];
 
-		$cpp = sprintf('(%s − %s / %d) × %s%%', number_format($gross, 2), number_format((float)$settings['basic_exemption'], 2), self::PERIODS_PER_YEAR, $rate);
-		$cppRaw = max(0, ($gross - (float)$settings['basic_exemption'] / self::PERIODS_PER_YEAR) * $rate / 100);
+		$cpp = sprintf('(%s − %s / %d) × %s%%', number_format($gross, 2), number_format((float)$settings['basic_exemption'], 2), self::periods($settings), $rate);
+		$cppRaw = max(0, ($gross - (float)$settings['basic_exemption'] / self::periods($settings)) * $rate / 100);
 		$cpp .= self::cap($cppRaw, (float)$settings['max_contribution'], $ytdCpp);
 
 		$cpp2Earnings = max(0, min($ytdGross + $gross, (float)$settings['yampe']) - max($ytdGross, (float)$settings['ympe']));

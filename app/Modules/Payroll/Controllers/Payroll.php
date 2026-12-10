@@ -189,7 +189,7 @@ class Payroll extends BaseController
 	 * hasta que el administrador genere los periodos del ano y los asigne.
 	 * @since 9/2/2022
 	 * @author BMOTTAG
-	 * @review 26/10/2026 - periodos semimensuales; ya no se generan periodos automaticamente
+	 * @review 26/10/2026 - ya no se generan periodos automaticamente
 	 */
 	protected function save_period($idTask)
 	{
@@ -227,7 +227,7 @@ class Payroll extends BaseController
 	}
 
 	/**
-	 * Genera (o regenera) los 24 periodos del ano
+	 * Genera (o regenera) los periodos de 14 dias del ano (PayPeriodCalendar)
 	 * @since 26/10/2026
 	 */
 	public function generate_year_periods()
@@ -243,9 +243,20 @@ class Payroll extends BaseController
 		if ($this->payrollModel->count_generated_paystubs_year($year) > 0) {
 			return $this->response->setJSON(['status' => 'error', 'message' => 'This year already has generated paystubs, periods cannot be regenerated.']);
 		}
+		$overlapping = $this->payrollModel->get_overlapping_periods($year);
+		if ($this->payrollModel->count_generated_paystubs_periods(array_column($overlapping, 'id_period')) > 0) {
+			return $this->response->setJSON([
+				'status'  => 'error',
+				'message' => 'The new periods overlap periods of another year that already have generated paystubs: ' . implode(', ', array_column($overlapping, 'period')),
+			]);
+		}
 
 		if ($this->payrollModel->generateYearPeriods($year)) {
-			session()->setFlashdata('retornoExito', 'The 24 periods for ' . $year . ' were generated and approved. Review the weeks if needed and then assign the payroll records.');
+			$msj = 'The ' . count(\App\Libraries\PayPeriodCalendar::forYear($year)) . ' periods for ' . $year . ' were generated and approved.';
+			if ($overlapping) {
+				$msj .= ' Overlapping periods of another year were deleted: ' . esc(implode(', ', array_column($overlapping, 'period'))) . '.';
+			}
+			session()->setFlashdata('retornoExito', $msj . ' Now assign the payroll records.');
 			return $this->response->setJSON(['status' => 'success']);
 		}
 
@@ -976,7 +987,7 @@ class Payroll extends BaseController
 		$msj = 'CPP configuration for ' . $year . ' saved.';
 		if (!$this->generalModel->get_period(['year_period' => $year])) {
 			if ($this->payrollModel->generateYearPeriods($year)) {
-				$msj .= ' The 24 periods for ' . $year . ' were generated and approved, review them in Payroll Periods.';
+				$msj .= ' The periods for ' . $year . ' were generated and approved, review them in Payroll Periods.';
 			} else {
 				$msj .= ' Error generating the periods, generate them from Payroll Periods.';
 			}

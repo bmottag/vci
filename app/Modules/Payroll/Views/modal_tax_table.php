@@ -17,7 +17,7 @@
 			<ol style="padding-left:18px">
 				<li>On the CRA website, open the <b>T4032AB Payroll Deductions Tables</b> for <?php echo (int)$year; ?>, section
 					<b><?php echo $tableType == 'federal' ? 'Federal tax deductions' : 'Alberta provincial tax deductions'; ?></b>,
-					table <b>Semi-monthly (24 pay periods a year)</b>.</li>
+					table <b>Biweekly (26 pay periods a year)</b>.</li>
 				<li>Download the template below and open it in Excel.</li>
 				<li>Copy the CRA rows into it, keeping <b>13 columns</b>: <code>From, Less than, CC 0 ... CC 10</code>.
 					Leave empty cells empty and keep <code>*</code> where the CRA shows it.</li>

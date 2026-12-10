@@ -5,7 +5,7 @@ namespace App\Libraries;
 use InvalidArgumentException;
 
 /**
- * Tablas de retencion de la CRA (Federal y Provincial, semi-monthly 24 periodos).
+ * Tablas de retencion de la CRA (Federal y Provincial, biweekly 26 periodos).
  *
  * CSV: From, Less than, CC 0 ... CC 10. Una fila por rango de pago (From <= gross < Less than).
  * Celda vacia = 0 (no se retiene); "*" = no aplica (la CRA pide el calculo paso a paso).

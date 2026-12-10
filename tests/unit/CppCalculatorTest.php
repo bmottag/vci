@@ -20,12 +20,23 @@ final class CppCalculatorTest extends CIUnitTestCase
 
 	public function testFormulaDelPeriodo(): void
 	{
-		// =ROUND(MAX(0, (3231 - (3500 / 24)) * 0.0595), 2)
+		// =ROUND(MAX(0, (3231 - (3500 / 26)) * 0.0595), 2)
 		$result = CppCalculator::calculate($this->settings, 3231);
 
-		$this->assertSame(183.57, $result['ee_cpp']);
+		$this->assertSame(184.23, $result['ee_cpp']);
 		$this->assertSame($result['ee_cpp'], $result['er_cpp']);
 		$this->assertSame(0.0, $result['ee_cpp2']);
+	}
+
+	public function testExencionSegunLosPeriodosDelAno(): void
+	{
+		// ano con 27 periodos: =ROUND((3231 - 3500 / 27) * 0.0595, 2)
+		$result = CppCalculator::calculate($this->settings + ['periods_per_year' => 27], 3231);
+		$this->assertSame(184.53, $result['ee_cpp']);
+
+		// sin periodos generados (0) usa 26
+		$result = CppCalculator::calculate($this->settings + ['periods_per_year' => 0], 3231);
+		$this->assertSame(184.23, $result['ee_cpp']);
 	}
 
 	public function testIngresoMenorALaExencionNoAporta(): void
