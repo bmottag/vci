@@ -1248,6 +1248,20 @@ class PayrollModel extends Model
 	}
 
 	/**
+	 * Anos que tienen periodos de pago, ascendente
+	 * @since 16/12/2026
+	 */
+	public function get_period_years(): array
+	{
+		$rows = $this->db->table('payroll_period')
+			->select('year_period')
+			->groupBy('year_period')
+			->orderBy('year_period', 'ASC')
+			->get()->getResultArray();
+		return array_map('intval', array_column($rows, 'year_period'));
+	}
+
+	/**
 	 * Ano de un periodo
 	 * @since 25/11/2026
 	 */

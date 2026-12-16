@@ -21,17 +21,8 @@
 								<label for="yearPeriod">Year: *</label>
 								<select name="yearPeriod" id="yearPeriod" class="form-control" required>
 									<option value='' >Select...</option>
-									<?php
-									$firstYear = 2018;
-									$actualYear = Date("Y");
-
-									for($i = $firstYear; $i <= $actualYear; $i++) {
-										?>
-										<option value='<?php echo $i; ?>' <?php
-										if ($i == $actualYear) {
-											echo 'selected="selected"';
-										}
-										?>><?php echo $i; ?></option>
+									<?php foreach ($years as $y) { ?>
+										<option value='<?php echo $y; ?>' <?php echo $y == date('Y') ? 'selected="selected"' : ''; ?>><?php echo $y; ?></option>
 									<?php } ?>									
 								</select>
 							</div>
@@ -54,12 +45,12 @@
 								</select>
 							</div>
 
-							<div class="col-sm-2">
+							<div class="col-sm-3">
 								<label for="from">Period: *</label>
 								<select name="period" id="period" class="form-control" required >
 									<option value=''>Select...</option>
-									<?php for ($i = 0; $i < count($infoPeriod); $i++) { ?>
-										<option value="<?php echo $infoPeriod[$i]["id_period"]; ?>"><?php echo date('F j, Y', strtotime($infoPeriod[$i]['date_start'])) . ' - ' . date('F j, Y', strtotime($infoPeriod[$i]['date_finish'])); ?></option>	
+									<?php for ($i = 0; $i < count($infoPeriod ?: []); $i++) { ?>
+										<option value="<?php echo $infoPeriod[$i]["id_period"]; ?>"><?php echo esc($periodLabels[$infoPeriod[$i]['id_period']]); ?></option>	
 									<?php } ?>
 								</select>
 							</div>

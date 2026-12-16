@@ -88,7 +88,7 @@ $(function(){
 						<div class="col-sm-2">
 							<label for="yearSelect">Year:</label>
 							<select id="yearSelect" class="form-control">
-								<?php for ($y = 2022; $y <= (int)date('Y') + 1; $y++) { ?>
+								<?php foreach ($years as $y) { ?>
 									<option value="<?php echo $y; ?>" <?php echo $y == $year ? 'selected' : ''; ?>><?php echo $y; ?></option>
 								<?php } ?>
 							</select>

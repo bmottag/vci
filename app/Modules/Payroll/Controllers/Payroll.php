@@ -629,6 +629,8 @@ class Payroll extends BaseController
 	{
 		$actualYear       = date('Y');
 		$data['infoPeriod'] = $this->generalModel->get_period(['year_period' => $actualYear]);
+		$data['periodLabels'] = $this->periodLabels($data['infoPeriod'] ?: []);
+		$data['years']        = $this->payrollModel->get_period_years();
 
 		$view = 'App\Modules\Payroll\Views\form_search';
 
@@ -1472,8 +1474,10 @@ class Payroll extends BaseController
 		if (ctype_digit($period) && ($periodYear = $this->payrollModel->get_period_year((int)$period))) {
 			$year = $periodYear;
 		}
-		if ($year < 2022 || $year > (int)date('Y') + 1) {
-			$year = (int)date('Y');
+		// Solo los anos que tienen periodos; por defecto el actual (o el ultimo que haya)
+		$years = $this->payrollModel->get_period_years();
+		if (!in_array($year, $years, true)) {
+			$year = in_array((int)date('Y'), $years, true) ? (int)date('Y') : (int)(end($years) ?: date('Y'));
 		}
 
 		$periods = $this->payrollModel->get_periods_year($year);
@@ -1491,6 +1495,7 @@ class Payroll extends BaseController
 
 		$data = [
 			'year'          => $year,
+			'years'         => $years,
 			'periods'       => $periods,
 			'period'        => $period,
 			'includeDrafts' => $includeDrafts,
@@ -2337,15 +2342,33 @@ class Payroll extends BaseController
 
 		$html = "<option value=''>Select...</option>";
 		if ($lista) {
+			$labels = $this->periodLabels($lista);
 			foreach ($lista as $fila) {
-				$period = date('F j, Y', strtotime($fila['date_start'])) . ' - ' . date('F j, Y', strtotime($fila['date_finish']));
-				$html  .= "<option value='" . esc($fila['id_period']) . "'>" . $period . '</option>';
+				$html .= "<option value='" . esc($fila['id_period']) . "'>" . esc($labels[$fila['id_period']]) . '</option>';
 			}
 		}
 
 		return $this->response
 			->setContentType('text/html; charset=utf-8')
 			->setBody($html);
+	}
+
+	/**
+	 * Nombre de cada periodo de un ano para las listas: "Period N - fecha inicio - fecha fin",
+	 * numerado por fecha de inicio como en remittance
+	 * @param array $periods periodos de un mismo ano (id_period, date_start, date_finish)
+	 * @return array id_period => nombre
+	 * @since 16/12/2026
+	 */
+	private function periodLabels(array $periods): array
+	{
+		usort($periods, fn($a, $b) => strcmp($a['date_start'], $b['date_start']));
+
+		$labels = [];
+		foreach ($periods as $i => $p) {
+			$labels[$p['id_period']] = 'Period ' . ($i + 1) . ' - ' . date('F j, Y', strtotime($p['date_start'])) . ' - ' . date('F j, Y', strtotime($p['date_finish']));
+		}
+		return $labels;
 	}
 
 	/**
