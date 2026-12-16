@@ -11,6 +11,10 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->post('updatePayroll',                         'Payroll::updatePayroll');
     $routes->post('cargarModalHours',                      'Payroll::cargarModalHours');
     $routes->post('savePayrollHour',                       'Payroll::savePayrollHour');
+    $routes->get('supervisorHours',                        'Payroll::supervisorHours');
+    $routes->post('supervisorHoursJobs',                   'Payroll::supervisorHoursJobs');
+    $routes->post('supervisorHoursWorkers',                'Payroll::supervisorHoursWorkers');
+    $routes->post('save_supervisor_hours',                 'Payroll::save_supervisor_hours');
     $routes->get('periods',                                'Payroll::periods');
     $routes->get('periods/(:num)',                         'Payroll::periods/$1');
     $routes->post('generate_year_periods',                 'Payroll::generate_year_periods');

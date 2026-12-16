@@ -222,10 +222,25 @@ class PayrollModel extends Model
 	 */
 	public function updateWorkingTimePayrollCheck(string $fechaStart, string $fechaCierre, int $idTask): bool
 	{
-		$dteStart    = new \DateTime($fechaStart);
-		$dteEnd      = new \DateTime($fechaCierre);
-		$dteDiff     = $dteStart->diff($dteEnd);
-		$workingTime = $dteDiff->format('%R%a days %H:%I:%S');
+		$times = $this->calculateWorkingTime($fechaStart, $fechaCierre);
+
+		$observation = '********************<br><strong>Changue hour by the system, automatically.</strong><br>********************';
+
+		return $this->db->table('task')->where('id_task', $idTask)->update([
+			'observation' => $observation,
+			'finish'      => $fechaCierre,
+		] + $times);
+	}
+
+	/**
+	 * Calcula los campos de tiempo trabajado de un task (horas regulares hasta 8 y overtime)
+	 * @since 16/12/2026
+	 */
+	public function calculateWorkingTime(string $fechaStart, string $fechaCierre): array
+	{
+		$dteStart = new \DateTime($fechaStart);
+		$dteEnd   = new \DateTime($fechaCierre);
+		$dteDiff  = $dteStart->diff($dteEnd);
 
 		$workingHours  = calculate_time_difference_in_hours($fechaStart, $fechaCierre);
 		$overtimeHours = 0;
@@ -250,19 +265,135 @@ class PayrollModel extends Model
 			$newRegularHours = $formatNEW;
 		}
 
-		$observation = '********************<br><strong>Changue hour by the system, automatically.</strong><br>********************';
-
-		return $this->db->table('task')->where('id_task', $idTask)->update([
-			'observation'        => $observation,
-			'finish'             => $fechaCierre,
-			'working_time'       => $workingTime,
+		return [
+			'working_time'       => $dteDiff->format('%R%a days %H:%I:%S'),
 			'working_hours'      => $workingHours,
 			'working_hours_new'  => $formatNEW,
 			'regular_hours'      => $regularHours,
 			'regular_hours_new'  => $newRegularHours,
 			'overtime_hours'     => $overtimeHours,
 			'overtime_hours_new' => $newOvertimeHours,
-		]);
+		];
+	}
+
+	/**
+	 * Crew Hours: jobs donde se hizo time in en la fecha (start), con el numero de trabajadores.
+	 * Con $idSupervisor solo los jobs donde ese supervisor hizo time in ese dia.
+	 * @since 16/12/2026
+	 */
+	public function get_crew_hours_jobs(string $date, ?int $idSupervisor = null): array
+	{
+		$from = $date . ' 00:00:00';
+		$to   = date('Y-m-d', strtotime($date . ' +1 day')) . ' 00:00:00';
+
+		$builder = $this->db->table('task T')
+			->select('J.id_job, J.job_description, COUNT(DISTINCT T.fk_id_user) workers')
+			->join('param_jobs J', 'J.id_job = T.fk_id_job', 'INNER')
+			->where('T.start >=', $from)
+			->where('T.start <', $to)
+			->groupBy('J.id_job, J.job_description')
+			->orderBy('J.job_description');
+
+		if ($idSupervisor) {
+			$builder->whereIn('T.fk_id_job', function ($sub) use ($from, $to, $idSupervisor) {
+				return $sub->select('fk_id_job')->from('task')
+					->where('fk_id_user', $idSupervisor)
+					->where('start >=', $from)
+					->where('start <', $to);
+			});
+		}
+
+		return $builder->get()->getResultArray();
+	}
+
+	/**
+	 * Crew Hours: tasks que empezaron en el job en la fecha, con el ultimo ajuste del supervisor
+	 * @since 16/12/2026
+	 */
+	public function get_crew_hours_tasks(string $date, int $idJob): array
+	{
+		$from = $date . ' 00:00:00';
+		$to   = date('Y-m-d', strtotime($date . ' +1 day')) . ' 00:00:00';
+
+		return $this->db->table('task T')
+			->select("T.id_task, T.fk_id_user, T.start, T.finish, T.working_hours, T.period_status,
+				CONCAT(U.first_name, ' ', U.last_name) name,
+				A.date_issue adjusted_date, CONCAT(S.first_name, ' ', S.last_name) adjusted_by")
+			->join('user U', 'U.id_user = T.fk_id_user', 'INNER')
+			->join('task_supervisor_adjustment A', 'A.id_adjustment = (SELECT MAX(A2.id_adjustment) FROM task_supervisor_adjustment A2 WHERE A2.fk_id_task = T.id_task)', 'LEFT', false)
+			->join('user S', 'S.id_user = A.fk_id_supervisor', 'LEFT')
+			->where('T.fk_id_job', $idJob)
+			->where('T.start >=', $from)
+			->where('T.start <', $to)
+			->orderBy('U.first_name, U.last_name, T.start')
+			->get()->getResultArray();
+	}
+
+	/**
+	 * Crew Hours: guarda la hora real de inicio y fin que indica el supervisor,
+	 * recalcula las horas y deja el historial en task_supervisor_adjustment.
+	 * Cada elemento de $changes: task (fila de task), start, finish.
+	 * @since 16/12/2026
+	 */
+	public function save_crew_hours(array $changes, int $idSupervisor, string $supervisorName): bool
+	{
+		$now = date('Y-m-d G:i:s');
+
+		$this->db->transStart();
+
+		foreach ($changes as $change) {
+			$task      = $change['task'];
+			$newStart  = $change['start'];
+			$newFinish = $change['finish'];
+			$isOpen    = self::isOpenTask($task['finish']);
+
+			$data = [
+				'start'  => $newStart,
+				'finish' => $newFinish,
+			] + $this->calculateWorkingTime($newStart, $newFinish);
+
+			$finishJob = (int)($task['fk_id_job_finish'] ?? 0);
+			if ($isOpen || !$finishJob || $finishJob == $task['fk_id_job']) {
+				// Un solo proyecto (o el supervisor cierra el task en el mismo job)
+				$data['fk_id_job_finish']    = $finishJob ?: $task['fk_id_job'];
+				$data['hours_start_project'] = $isOpen ? 0 : $task['hours_start_project'];
+				$data['hours_end_project']   = null;
+			} else {
+				$data['hours_end_project'] = $data['working_hours'] - (float)$task['hours_start_project'];
+			}
+
+			$before = date('M j, Y - G:i', strtotime($task['start']));
+			$beforeFinish = $isOpen ? 'not finished' : date('M j, Y - G:i', strtotime($task['finish']));
+			$data['observation'] = $task['observation'] . '<br>********************<br><strong>Change hour by SUPERVISOR: ' . esc($supervisorName) . '.</strong>'
+				. '<br>Before -> Start: ' . $before . ' <br>Before -> Finish: ' . $beforeFinish
+				. '<br>Date: ' . $now . '<br>********************';
+
+			$this->db->table('task')->where('id_task', $task['id_task'])->update($data);
+
+			$this->db->table('task_supervisor_adjustment')->insert([
+				'fk_id_task'       => $task['id_task'],
+				'fk_id_supervisor' => $idSupervisor,
+				'fk_id_job'        => $task['fk_id_job'],
+				'old_start'        => $task['start'],
+				'old_finish'       => $isOpen ? null : $task['finish'],
+				'new_start'        => $newStart,
+				'new_finish'       => $newFinish,
+				'date_issue'       => $now,
+			]);
+		}
+
+		$this->db->transComplete();
+
+		return $this->db->transStatus();
+	}
+
+	/**
+	 * True si el task no tiene hora de fin (el trabajador no ha cerrado)
+	 * @since 16/12/2026
+	 */
+	public static function isOpenTask($finish): bool
+	{
+		return empty($finish) || $finish === '0000-00-00 00:00:00';
 	}
 
 	/**

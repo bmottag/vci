@@ -234,6 +234,221 @@ class Payroll extends BaseController
 	}
 
 	/**
+	 * Crew Hours: el supervisor indica la hora real de inicio y fin de los trabajadores
+	 * que empezaron en su proyecto (hoy o ayer) y se actualiza su payroll.
+	 * Supervisor: solo los jobs donde el hizo time in ese dia. Super Admin: todos.
+	 * @since 16/12/2026
+	 */
+	public function supervisorHours()
+	{
+		if (!$this->canAdjustCrewHours()) {
+			return redirect()->to(base_url(session()->get('dashboardURL')));
+		}
+
+		$data['dates'] = $this->crewHoursDates();
+
+		// Despues de guardar se vuelve a la misma fecha y proyecto
+		$date = (string)$this->request->getGet('date');
+		$data['selectedDate'] = in_array($date, $data['dates'], true) ? $date : null;
+		$data['selectedJob']  = $data['selectedDate'] ? ((int)$this->request->getGet('job') ?: null) : null;
+
+		return $this->render('App\Modules\Payroll\Views\supervisor_hours', $data);
+	}
+
+	/**
+	 * Crew Hours: jobs de la fecha (JSON)
+	 * @since 16/12/2026
+	 */
+	public function supervisorHoursJobs()
+	{
+		$date = (string)$this->request->getPost('date');
+		if (!$this->canAdjustCrewHours()) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You do not have access to adjust crew hours.']);
+		}
+		if (!in_array($date, $this->crewHoursDates(), true)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You can only adjust hours for today or yesterday.']);
+		}
+
+		return $this->response->setJSON([
+			'status' => 'success',
+			'jobs'   => $this->payrollModel->get_crew_hours_jobs($date, $this->crewHoursSupervisorFilter()),
+		]);
+	}
+
+	/**
+	 * Crew Hours: tabla de trabajadores que empezaron en el job en la fecha (HTML)
+	 * @since 16/12/2026
+	 */
+	public function supervisorHoursWorkers()
+	{
+		$date  = (string)$this->request->getPost('date');
+		$idJob = (int)$this->request->getPost('job');
+
+		if (!$this->canAdjustCrewHours() || !$this->isCrewHoursJobAllowed($date, $idJob)) {
+			return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger">You can not adjust hours for this project.</div>');
+		}
+
+		$data = [
+			'date'   => $date,
+			'idJob'  => $idJob,
+			'tasks'  => $this->payrollModel->get_crew_hours_tasks($date, $idJob),
+			'idUser' => (int)session()->get('id'),
+			'isSuperAdmin' => session()->get('rol') == ID_ROL_SUPER_ADMIN,
+		];
+
+		return $this->response
+			->setContentType('text/html')
+			->setBody(view('App\Modules\Payroll\Views\supervisor_hours_workers', $data));
+	}
+
+	/**
+	 * Crew Hours: guarda las horas reales de los trabajadores seleccionados.
+	 * POST: date, job, rows[idTask][start|finish] (HH:MM). Si el fin es menor que el
+	 * inicio, el turno pasa la medianoche y termina al dia siguiente.
+	 * @since 16/12/2026
+	 */
+	public function save_supervisor_hours()
+	{
+		$date  = (string)$this->request->getPost('date');
+		$idJob = (int)$this->request->getPost('job');
+		$rows  = $this->request->getPost('rows');
+
+		if (!$this->canAdjustCrewHours()) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You do not have access to adjust crew hours.']);
+		}
+		if (!$this->isCrewHoursJobAllowed($date, $idJob)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You can only adjust hours for today or yesterday, on a project where you worked.']);
+		}
+		if (!is_array($rows) || empty($rows)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Select at least one worker.']);
+		}
+
+		$idUser       = (int)session()->get('id');
+		$isSuperAdmin = session()->get('rol') == ID_ROL_SUPER_ADMIN;
+		$now          = time();
+		$changes      = [];
+		$errors       = [];
+
+		// Solo tasks que empezaron en ese job y esa fecha
+		$allowedTasks = array_column($this->payrollModel->get_crew_hours_tasks($date, $idJob), 'name', 'id_task');
+
+		foreach ($rows as $idTask => $row) {
+			$idTask = (int)$idTask;
+			$task   = $this->payrollModel->get_taskbyid($idTask);
+
+			if (!$task || !isset($allowedTasks[$idTask])) {
+				$errors[] = 'Record ' . $idTask . ' does not belong to this project and date.';
+				continue;
+			}
+
+			$name = $allowedTasks[$idTask];
+
+			if ((int)$task['period_status'] === 2) {
+				$errors[] = $name . ': the hours were already paid.';
+				continue;
+			}
+			if (!$isSuperAdmin && (int)$task['fk_id_user'] === $idUser) {
+				$errors[] = $name . ': you can not adjust your own hours.';
+				continue;
+			}
+
+			$startTime  = (string)($row['start'] ?? '');
+			$finishTime = (string)($row['finish'] ?? '');
+			if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $startTime) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $finishTime)) {
+				$errors[] = $name . ': enter a valid start and finish time.';
+				continue;
+			}
+
+			$start  = strtotime($date . ' ' . $startTime . ':00');
+			$finish = strtotime($date . ' ' . $finishTime . ':00');
+			if ($finish <= $start) {
+				// Pasa la medianoche
+				$finish = strtotime('+1 day', $finish);
+			}
+
+			if ($start > $now || $finish > $now) {
+				$errors[] = $name . ': the start and finish time can not be in the future.';
+				continue;
+			}
+			if (($finish - $start) > 16 * 3600) {
+				$errors[] = $name . ': the shift can not be longer than 16 hours.';
+				continue;
+			}
+
+			$hours = ($finish - $start) / 3600;
+			if (!PayrollModel::isOpenTask($task['finish']) && (int)$task['fk_id_job_finish'] && $task['fk_id_job_finish'] != $task['fk_id_job']
+				&& $hours < (float)$task['hours_start_project']) {
+				$errors[] = $name . ': the shift can not be shorter than the hours of the first project (' . $task['hours_start_project'] . ' h).';
+				continue;
+			}
+
+			$changes[] = [
+				'task'   => $task,
+				'start'  => date('Y-m-d G:i:s', $start),
+				'finish' => date('Y-m-d G:i:s', $finish),
+			];
+		}
+
+		if ($errors) {
+			return $this->response->setJSON(['status' => 'error', 'message' => implode("\n", $errors)]);
+		}
+
+		if (!$this->payrollModel->save_crew_hours($changes, $idUser, (string)session()->get('name'))) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Error saving the hours. Ask for help.']);
+		}
+
+		foreach ($changes as $change) {
+			$this->save_period($change['task']['id_task']);
+		}
+
+		session()->setFlashdata('retornoExito', 'You have updated the hours of ' . count($changes) . ' worker(s).');
+
+		return $this->response->setJSON(['status' => 'success']);
+	}
+
+	/**
+	 * Crew Hours: solo Supervisor y Super Admin
+	 * @since 16/12/2026
+	 */
+	protected function canAdjustCrewHours(): bool
+	{
+		return in_array((int)session()->get('rol'), [ID_ROL_SUPERVISOR, ID_ROL_SUPER_ADMIN], true);
+	}
+
+	/**
+	 * Crew Hours: fechas permitidas, hoy y ayer
+	 * @since 16/12/2026
+	 */
+	protected function crewHoursDates(): array
+	{
+		return [date('Y-m-d'), date('Y-m-d', strtotime('-1 day'))];
+	}
+
+	/**
+	 * Crew Hours: el supervisor solo ve sus jobs; el Super Admin todos (null)
+	 * @since 16/12/2026
+	 */
+	protected function crewHoursSupervisorFilter(): ?int
+	{
+		return session()->get('rol') == ID_ROL_SUPER_ADMIN ? null : (int)session()->get('id');
+	}
+
+	/**
+	 * Crew Hours: la fecha es hoy o ayer y el job esta entre los permitidos para el usuario
+	 * @since 16/12/2026
+	 */
+	protected function isCrewHoursJobAllowed(string $date, int $idJob): bool
+	{
+		if (!$idJob || !in_array($date, $this->crewHoursDates(), true)) {
+			return false;
+		}
+
+		$jobs = $this->payrollModel->get_crew_hours_jobs($date, $this->crewHoursSupervisorFilter());
+
+		return in_array($idJob, array_map('intval', array_column($jobs, 'id_job')), true);
+	}
+
+	/**
 	 * Administracion de periodos de payroll por ano
 	 * @since 26/10/2026
 	 */
