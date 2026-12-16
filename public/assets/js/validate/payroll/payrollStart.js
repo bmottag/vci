@@ -1,5 +1,30 @@
+// true si el trabajador marca la entrada antes de la hora de su planning de hoy
+function isEarlyStart() {
+	if (typeof payrollPlanning === 'undefined' || !payrollPlanning.start) {
+		return false;
+	}
+	return (Date.now() + payrollPlanning.clockOffset) < payrollPlanning.start * 1000;
+}
+
+function earlyStartMessage() {
+	return "Your start time in the planning is " + payrollPlanning.hour + ". Please enter a note in Task/Report Description explaining why you are starting earlier.";
+}
+
 $( document ).ready( function () {
-			
+
+	if (isEarlyStart()) {
+		$("#earlyStartAlert").show();
+		$("label[for='taskDescription']").html("Task/Report Description: *");
+		Swal.fire({
+			icon: "warning",
+			title: "Early start",
+			text: earlyStartMessage(),
+			confirmButtonText: "OK"
+		}).then(function () {
+			$("#taskDescription").focus();
+		});
+	}
+
 	jQuery.validator.addMethod("revisar", function(value, element, param) {
 		if(value == 2){
 			return false;
@@ -24,6 +49,10 @@ $( document ).ready( function () {
 		}
 	}, "Do not enter any VCI site.");
 			
+	jQuery.validator.addMethod("earlyStartNote", function(value, element, param) {
+		return !isEarlyStart() || $.trim(value) !== "";
+	}, "You are starting before your planning time. Please explain why.");
+
 	$( "#form" ).validate( {
 		ignore: "input[type='text']:hidden",
 		rules: {
@@ -31,7 +60,8 @@ $( document ).ready( function () {
 			certify: 			{ required: true, revisar: true },
 			slept_certify: 		{ required: true, revisarSlept: true },
 			covid: 				{ required: true, revisarCovid: true },
-			address: 			{ required: true }
+			address: 			{ required: true },
+			taskDescription: 	{ earlyStartNote: true }
 		},
 		errorElement: "em",
 		errorPlacement: function ( error, element ) {
@@ -54,6 +84,9 @@ $( document ).ready( function () {
 	});
 	
 	$("#btnSubmit").click(function(){		
+		if (isEarlyStart() && $.trim($("#taskDescription").val()) === "") {
+			Swal.fire({ icon: "warning", title: "Note required", text: earlyStartMessage() });
+		}
 		if ($("#form").valid() == true){
 			$("#btnSubmit").prop("disabled", true);
 			var form = document.getElementById('form');

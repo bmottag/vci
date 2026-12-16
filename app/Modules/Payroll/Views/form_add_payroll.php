@@ -1,4 +1,15 @@
-<script type="text/javascript" src="<?= base_url("assets/js/validate/payroll/payrollStart.js?v=1.0.0"); ?>"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
+
+<script>
+	// Hora de entrada del planning de hoy (timestamp del servidor) para pedir nota si llega antes
+	var payrollPlanning = {
+		hour: <?= json_encode($planningHour ?? null); ?>,
+		start: <?= json_encode($planningStart ?? null); ?>,
+		clockOffset: <?= (int)($serverNow ?? time()); ?> * 1000 - Date.now()
+	};
+</script>
+<script type="text/javascript" src="<?= base_url("assets/js/validate/payroll/payrollStart.js?v=1.1.0"); ?>"></script>
 
 <script>
 	$(document).ready(function() {
@@ -155,6 +166,16 @@
 				</div>
 
 				<div class="panel-body">
+
+					<?php if ($retornoError = session()->getFlashdata('retornoError')) { ?>
+						<div class="alert alert-danger"><?= $retornoError; ?></div>
+					<?php } ?>
+
+					<div id="earlyStartAlert" class="alert alert-warning" style="display:none;">
+						<i class="fa fa-exclamation-triangle"></i>
+						Your start time in the planning is <strong><?= esc($planningHour ?? ''); ?></strong>.
+						Please enter a note in <strong>Task/Report Description</strong> explaining why you are starting earlier.
+					</div>
 
 					<form name="form" id="form" class="form-horizontal" method="post" action="<?= base_url("payroll/savePayroll"); ?>">
 

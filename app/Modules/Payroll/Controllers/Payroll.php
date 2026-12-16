@@ -32,21 +32,21 @@ class Payroll extends BaseController
 	{
 		$idUser = $this->session->get('id');
 
-		$sql = "SELECT p.fk_id_job, p.id_programming
-				FROM programming_worker pw
-				JOIN programming p ON pw.fk_id_programming = p.id_programming
-				WHERE pw.fk_id_programming_user = $idUser
-				AND DATE(p.date_programming) = '" . date('Y-m-d') . "'";
-
-		$query = db_connect()->query($sql);
-
 		$data['job_programming'] = null;
 		$data['programming']     = null;
+		$data['planningHour']    = null;
+		$data['planningStart']   = null;
 
-		if ($row = $query->getRowArray()) {
+		if ($row = $this->get_today_planning((int)$idUser)) {
 			$data['job_programming'] = $row['fk_id_job'];
 			$data['programming']     = $row['id_programming'];
+
+			if (!empty($row['formato_24'])) {
+				$data['planningHour']  = $row['hora'];
+				$data['planningStart'] = strtotime(date('Y-m-d') . ' ' . $row['formato_24'] . ':00');
+			}
 		}
+		$data['serverNow'] = time();
 
 		$data['jobs'] = $this->generalModel->get_basic_search([
 			'table'  => 'param_jobs',
@@ -72,6 +72,21 @@ class Payroll extends BaseController
 	}
 
 	/**
+	 * Planning de hoy del trabajador, con la hora de entrada (param_horas)
+	 * @since 16/12/2026
+	 */
+	protected function get_today_planning(int $idUser): ?array
+	{
+		return db_connect()->table('programming_worker pw')
+			->select('p.fk_id_job, p.id_programming, h.hora, h.formato_24')
+			->join('programming p', 'pw.fk_id_programming = p.id_programming')
+			->join('param_horas h', 'h.id_hora = pw.fk_id_hour', 'left')
+			->where('pw.fk_id_programming_user', $idUser)
+			->where('p.date_programming', date('Y-m-d'))
+			->get()->getRowArray();
+	}
+
+	/**
 	 * Save payroll
 	 * @since 09/11/2016
 	 * @author BMOTTAG
@@ -81,6 +96,15 @@ class Payroll extends BaseController
 	{
 		$hour = date('G:i');
 		$post = $this->request->getPost();
+
+		// Si llega antes de la hora del planning debe explicar el motivo
+		$planning = $this->get_today_planning((int)$this->session->get('id'));
+		if ($planning && !empty($planning['formato_24'])
+			&& time() < strtotime(date('Y-m-d') . ' ' . $planning['formato_24'] . ':00')
+			&& trim($post['taskDescription'] ?? '') === '') {
+			session()->setFlashdata('retornoError', '<strong>Error!!!</strong> Your start time in the planning is ' . esc($planning['hora']) . '. Please enter a note in Task/Report Description explaining why you are starting earlier.');
+			return redirect()->to(base_url('payroll/add_payroll'));
+		}
 
 		if ($this->payrollModel->savePayroll($post)) {
 			$infoServiceOrder = $this->payrollModel->get_in_progress_service_order();
