@@ -11,6 +11,8 @@ $routes->group('payroll', ['namespace' => 'App\Modules\Payroll\Controllers'], fu
     $routes->post('updatePayroll',                         'Payroll::updatePayroll');
     $routes->post('cargarModalHours',                      'Payroll::cargarModalHours');
     $routes->post('savePayrollHour',                       'Payroll::savePayrollHour');
+    $routes->post('cargarModalAddTask',                    'Payroll::cargarModalAddTask');
+    $routes->post('save_admin_task',                       'Payroll::save_admin_task');
     $routes->get('supervisorHours',                        'Payroll::supervisorHours');
     $routes->post('supervisorHoursJobs',                   'Payroll::supervisorHoursJobs');
     $routes->post('supervisorHoursWorkers',                'Payroll::supervisorHoursWorkers');

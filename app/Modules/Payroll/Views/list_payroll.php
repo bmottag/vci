@@ -17,6 +17,8 @@
 		</div>
 	<?php endif; ?>
 
+	<?php include __DIR__ . '/add_task_button.php'; ?>
+
 	<?php
 		if(!$info){
 	?>
@@ -24,10 +26,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-violeta">
 				<div class="panel-heading">
-					<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-					<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT </b>
-					<br><b>Period Beginning: </b> <?php echo date('F j, Y', strtotime($infoPeriod[0]["date_start"])); ?>
-					<br><b>Period Ending: </b> <?php echo date('F j, Y', strtotime($infoPeriod[0]["date_finish"])); ?>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
+					</div>
 				</div>
 
 				<div class="panel-body">
@@ -121,10 +126,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-violeta">
 				<div class="panel-heading">
-					<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-					<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT </b>
-					<br><b>Period Beginning: </b> <?php echo date('F j, Y', strtotime($infoPeriod[0]["date_start"])); ?>
-					<br><b>Period Ending: </b> <?php echo date('F j, Y', strtotime($infoPeriod[0]["date_finish"])); ?>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
+					</div>
 				</div>
 
 				<div class="panel-body">

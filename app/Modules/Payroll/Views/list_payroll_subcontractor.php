@@ -15,6 +15,8 @@
 		</div>
 	<?php endif; ?>
 
+	<?php include __DIR__ . '/add_task_button.php'; ?>
+
 	<?php
 		if(!$info){
 	?>
@@ -22,10 +24,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-danger">
 				<div class="panel-heading">
-					<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-					<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - SUBCONTRACTOR </b>
-					<br><b>Period Beginning: </b> <?php echo $infoPeriod[0]["date_start"]; ?>
-					<br><b>Period Ending: </b> <?php echo $infoPeriod[0]["date_finish"]; ?>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - SUBCONTRACTOR</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
+					</div>
 				</div>
 
 				<div class="panel-body">
@@ -102,16 +107,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-danger">
 				<div class="panel-heading">
-					<div class="row">
-					<div class="col-lg-12">
-						<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-						<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - SUBCONTRACTOR</b>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - SUBCONTRACTOR</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
 					</div>
-					<div class="col-lg-2 col-lg-offset-2"><b>Period Beginning: </b></div>
-					<div class="col-lg-8"><?php echo $infoPeriod[0]["date_start"]; ?></div>	
-					<div class="col-lg-2 col-lg-offset-2"><b>Period Ending: </b></div>
-					<div class="col-lg-8"><?php echo $infoPeriod[0]["date_finish"]; ?></div>	
-				</div>
 				</div>
 
 				<div class="panel-body">

@@ -184,6 +184,18 @@ class Payroll extends BaseController
 			'datePayroll' => $fechaStart,
 		];
 
+		$newStart  = strtotime(($post['start_date'] ?? '') . ' ' . ($post['start_hour'] ?? '') . ':' . ($post['start_min'] ?? '') . ':00');
+		$newFinish = strtotime(($post['finish_date'] ?? '') . ' ' . ($post['finish_hour'] ?? '') . ':' . ($post['finish_min'] ?? '') . ':00');
+		if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$fechaStart) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($post['finish_date'] ?? ''))
+			|| $newStart === false || $newFinish === false || $newFinish <= $newStart) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Enter a valid start and finish; the finish must be after the start.']);
+		}
+
+		// No se pueden cambiar horas pagadas ni de un periodo con paystub ya generado
+		if ($error = $this->validate_hours_not_paid((int)$idTask, (string)$fechaStart)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => $error]);
+		}
+
 		if ($this->payrollModel->savePayrollHour($post)) {
 			$infoTask = $this->payrollModel->get_taskbyid((int)$idTask);
 			$start    = $infoTask['start'];
@@ -205,6 +217,189 @@ class Payroll extends BaseController
 		}
 
 		return $this->response->setJSON($data);
+	}
+
+	/**
+	 * Edit Hours: error si el task ya esta pagado o si el empleado ya tiene el paystub regular
+	 * generado en el periodo actual del task o en el de la nueva fecha. null si se puede editar.
+	 * @since 16/12/2026
+	 */
+	protected function validate_hours_not_paid(int $idTask, string $newStartDate): ?string
+	{
+		$task = $this->payrollModel->get_taskbyid($idTask);
+		if (!$task) {
+			return 'The record does not exist.';
+		}
+		if ((int)$task['period_status'] === 2) {
+			return 'These hours were already paid, they can not be changed.';
+		}
+
+		$idWeaks = [(int)$task['fk_id_weak_period']];
+		if ($newStartDate !== '') {
+			$idWeaks[] = (int)$this->payrollModel->get_weak_period_by_date($newStartDate);
+		}
+
+		foreach (array_unique(array_filter($idWeaks)) as $idWeak) {
+			$idPeriod = $this->payrollModel->get_period_by_weak($idWeak);
+			if ($idPeriod && $this->payrollModel->get_regular_paystub_commit((int)$task['fk_id_user'], $idPeriod) === 1) {
+				return 'The paystub of this employee was already generated for that period, the hours can not be changed.';
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Cargo modal - el admin agrega un task (start y finish) a un trabajador que olvido marcar
+	 * @since 16/12/2026
+	 */
+	public function cargarModalAddTask()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return $this->response->setStatusCode(403)->setBody('You do not have access.');
+		}
+
+		$idPeriod   = (int)$this->request->getPost('idPeriod');
+		$infoPeriod = $this->generalModel->get_period(['idPeriod' => $idPeriod]);
+		if (!$infoPeriod) {
+			return $this->response->setStatusCode(404)->setBody('Period not found.');
+		}
+
+		$contractType = (int)$this->request->getPost('contractType');
+		$userFilter   = ['state' => 1];
+		if (in_array($contractType, [1, 2], true)) {
+			$userFilter['employee_subcontractor'] = $contractType;
+		}
+
+		$data = [
+			'period'         => $infoPeriod[0],
+			'contractType'   => $contractType,
+			'filterEmployee' => (string)$this->request->getPost('idEmployee'),
+			'returnTo'       => $this->request->getPost('returnTo') === 'timesheet' ? 'timesheet' : 'paystub',
+			'workersList'    => $this->generalModel->get_user($userFilter) ?: [],
+			'jobs'           => $this->generalModel->get_basic_search([
+				'table'  => 'param_jobs',
+				'order'  => 'job_description',
+				'column' => 'state',
+				'id'     => 1,
+			]) ?: [],
+			// No se puede agregar en el futuro
+			'maxDate'        => min($infoPeriod[0]['date_finish'], date('Y-m-d')),
+		];
+
+		return $this->response
+			->setContentType('text/html')
+			->setBody(view('App\Modules\Payroll\Views\modal_add_task', $data));
+	}
+
+	/**
+	 * Guarda el task que agrega el admin. Solo periodos en el pasado y sin paystub regular
+	 * generado para ese trabajador; no se puede cruzar con otro task del trabajador.
+	 * @since 16/12/2026
+	 */
+	public function save_admin_task()
+	{
+		if (!$this->can_manage_bank_time()) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'You do not have access.']);
+		}
+
+		$post        = $this->request->getPost();
+		$idPeriod    = (int)($post['idPeriod'] ?? 0);
+		$idUser      = (int)($post['employee'] ?? 0);
+		$idJob       = (int)($post['jobName'] ?? 0);
+		$description = trim((string)($post['taskDescription'] ?? ''));
+
+		$infoPeriod = $this->generalModel->get_period(['idPeriod' => $idPeriod]);
+		if (!$infoPeriod) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The period does not exist.']);
+		}
+		$period = $infoPeriod[0];
+
+		if (!$idUser || !$this->generalModel->get_user(['idUser' => $idUser, 'state' => 1])) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Select a valid worker.']);
+		}
+		if (!$idJob || !$this->generalModel->get_basic_search(['table' => 'param_jobs', 'column' => 'id_job', 'id' => $idJob, 'order' => 'id_job'])) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Select a valid job code.']);
+		}
+		if ($description === '') {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Enter the Task/Report Description.']);
+		}
+
+		$datePattern = '/^\d{4}-\d{2}-\d{2}$/';
+		$timePattern = '/^([01]\d|2[0-3]):[0-5]\d$/';
+		$startDate   = (string)($post['start_date'] ?? '');
+		$finishDate  = (string)($post['finish_date'] ?? '');
+		$startTime   = (string)($post['start_time'] ?? '');
+		$finishTime  = (string)($post['finish_time'] ?? '');
+		if (!preg_match($datePattern, $startDate) || !preg_match($datePattern, $finishDate)
+			|| !preg_match($timePattern, $startTime) || !preg_match($timePattern, $finishTime)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Enter a valid start and finish date and time.']);
+		}
+
+		$start  = strtotime($startDate . ' ' . $startTime . ':00');
+		$finish = strtotime($finishDate . ' ' . $finishTime . ':00');
+
+		if ($start === false || $finish === false || $finish <= $start) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The finish time must be after the start time.']);
+		}
+		if ($finish > time()) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The start and finish time can not be in the future.']);
+		}
+		if (($finish - $start) > 16 * 3600) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The shift can not be longer than 16 hours.']);
+		}
+		if ($startDate < $period['date_start'] || $startDate > $period['date_finish']) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The start date must be inside the period (' . $period['date_start'] . ' to ' . $period['date_finish'] . ').']);
+		}
+
+		$idWeakPeriod = (int)$this->payrollModel->get_weak_period_by_date($startDate);
+		if (!$idWeakPeriod || $this->payrollModel->get_period_by_weak($idWeakPeriod) !== $idPeriod) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The start date does not belong to this period.']);
+		}
+
+		$paystubCommit = $this->payrollModel->get_regular_paystub_commit($idUser, $idPeriod);
+		if ($paystubCommit === 1) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The paystub of this worker was already generated for this period, hours can not be added.']);
+		}
+
+		$startSql  = date('Y-m-d H:i:s', $start);
+		$finishSql = date('Y-m-d H:i:s', $finish);
+		if ($this->payrollModel->has_overlapping_task($idUser, $startSql, $finishSql)) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'The worker already has hours that overlap with this time.']);
+		}
+
+		$saved = $this->payrollModel->save_admin_task([
+			'idUser'       => $idUser,
+			'idJob'        => $idJob,
+			'description'  => $description,
+			'start'        => $startSql,
+			'finish'       => $finishSql,
+			'idWeakPeriod' => $idWeakPeriod,
+			'adminName'    => (string)session()->get('name'),
+		]);
+		if (!$saved) {
+			return $this->response->setJSON(['status' => 'error', 'message' => 'Error saving the hours. Ask for help.']);
+		}
+
+		$message = 'You have added the hours: ' . date('M j, Y G:i', $start) . ' to ' . date('M j, Y G:i', $finish) . '.';
+		if ($paystubCommit === 2) {
+			$message .= ' This worker has a draft paystub for this period, click Apply again to update it.';
+		}
+		session()->setFlashdata('retornoExito', $message);
+
+		// Vuelve a la pantalla de origen; si estaba filtrada por un empleado, se muestra el trabajador al que se le agrego
+		$filtered = trim((string)($post['filterEmployee'] ?? '')) !== '';
+		if (($post['returnTo'] ?? '') === 'timesheet') {
+			$url = 'payroll/payrollSearchTimeSheet/' . $idPeriod . '/' . ($filtered ? $idUser : 'x');
+		} else {
+			$contractType = in_array((int)($post['contractType'] ?? 0), [1, 2], true) ? (int)$post['contractType'] : 2;
+			$url = 'payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . ($filtered ? '/' . $idUser : '');
+		}
+
+		return $this->response->setJSON([
+			'status' => 'success',
+			'url'    => base_url($url),
+		]);
 	}
 
 	/**
@@ -655,6 +850,8 @@ class Payroll extends BaseController
 
 			$data['infoPeriod']     = $this->generalModel->get_period(['idPeriod' => $data['idPeriod']]);
 			$data['infoWeakPeriod'] = $this->generalModel->get_weak_period(['idPeriod' => $data['idPeriod']]);
+
+			$data['periodNumber'] = $data['infoPeriod'] ? $this->period_number($data['infoPeriod'][0]) : null;
 
 			$data['info'] = $this->generalModel->get_users_by_period([
 				'idPeriod'              => $data['idPeriod'],
@@ -2132,53 +2329,101 @@ class Payroll extends BaseController
 	}
 
 	/**
-	 * Payroll form search - time sheet
+	 * Payroll form search - time sheet, por periodo (antes por rango de fechas)
+	 * GET payrollSearchTimeSheet/{idPeriod}/{idEmployee} muestra el resultado directamente.
 	 * @since 10/04/2022
 	 * @author BMOTTAG
 	 * @review 01/05/2026 - new CI4 version
+	 * @review 16/12/2026 - filtro por periodo
 	 */
 	public function payrollSearchTimeSheet($idPeriod = 'x', $idEmployee = '')
 	{
-		$data['workersList'] = $this->generalModel->get_user(['state' => 1]);
-
-		$view = 'App\Modules\Payroll\Views\form_search_time_sheet';
-
-		if ($this->request->getPost('from')) {
-			$data['idEmployee'] = $this->request->getPost('employee');
-
-			$from         = $this->request->getPost('from');
-			$to           = $this->request->getPost('to');
-			$data['from'] = formatear_fecha($from);
-			$data['to']   = formatear_fecha($to);
-
-			$data['to'] = date('Y-m-d', strtotime('+1 day', strtotime($data['to'])));
-
-			$allTasks = $this->generalModel->get_payroll_full([
-				'from' => $data['from'],
-				'to' => $data['to'],
-				'idEmployee' => $data['idEmployee'],
-			]);
-
-			$grouped = [];
-			foreach ($allTasks as $task) {
-				$uid = $task['fk_id_user'];
-				if (!isset($grouped[$uid])) {
-					$grouped[$uid] = [
-						'fk_id_user'    => $uid,
-						'employee_name' => $task['employee_name'],
-						'tasks'         => [],
-					];
-				}
-				$grouped[$uid]['tasks'][] = $task;
-			}
-			$data['info'] = array_values($grouped);
-
-			$view = 'App\Modules\Payroll\Views\list_payroll_time_sheet';
-		}
-
 		$data['dashboardURL'] = $this->session->get('dashboardURL');
 
-		return $this->renderTopOnly($view, $data);
+		if ($this->request->is('post')) {
+			$idPeriod   = $this->request->getPost('period');
+			$idEmployee = $this->request->getPost('employee');
+		}
+
+		$idPeriod   = ctype_digit((string)$idPeriod) ? (int)$idPeriod : 0;
+		$idEmployee = ctype_digit((string)$idEmployee) ? (int)$idEmployee : 0;
+		$infoPeriod = $idPeriod ? $this->generalModel->get_period(['idPeriod' => $idPeriod]) : false;
+
+		if (!$infoPeriod) {
+			$data['errorMessage'] = $idPeriod ? 'The period does not exist.' : null;
+			return $this->renderTopOnly('App\Modules\Payroll\Views\form_search_time_sheet', $data + $this->time_sheet_form_data());
+		}
+
+		$data['infoPeriod']   = $infoPeriod;
+		$data['periodNumber'] = $this->period_number($infoPeriod[0]);
+		$data['idEmployee']   = $idEmployee ?: '';
+
+		// Semanas del periodo (1 y 2) para los subtotales al final de cada empleado
+		$periodWeeks = $this->generalModel->get_weak_period(['idPeriod' => $idPeriod]) ?: [];
+		usort($periodWeeks, fn($a, $b) => (int)$a['weak_number'] <=> (int)$b['weak_number']);
+		$data['periodWeeks'] = $periodWeeks;
+
+		$allTasks = $this->generalModel->get_payroll_full([
+			'idPeriod'   => $idPeriod,
+			'idEmployee' => $data['idEmployee'],
+		]);
+
+		$grouped = [];
+		foreach ($allTasks as $task) {
+			$uid = $task['fk_id_user'];
+			if (!isset($grouped[$uid])) {
+				$grouped[$uid] = [
+					'fk_id_user'    => $uid,
+					'employee_name' => $task['employee_name'],
+					'tasks'         => [],
+				];
+			}
+			$grouped[$uid]['tasks'][] = $task;
+		}
+		$data['info'] = array_values($grouped);
+
+		return $this->renderTopOnly('App\Modules\Payroll\Views\list_payroll_time_sheet', $data);
+	}
+
+	/**
+	 * Datos del formulario de Payroll Report by Period: anos, periodos del ano y empleados.
+	 * Por defecto el ultimo periodo que ya empezo.
+	 * @since 16/12/2026
+	 */
+	private function time_sheet_form_data(): array
+	{
+		$years = $this->payrollModel->get_period_years();
+		$year  = in_array((int)date('Y'), $years, true) ? (int)date('Y') : (int)(end($years) ?: date('Y'));
+
+		$periods = $this->payrollModel->get_periods_year($year);
+		$today   = date('Y-m-d');
+		$default = null;
+		foreach ($periods as $p) {
+			if ($p['date_start'] <= $today) {
+				$default = (int)$p['id_period'];
+			}
+		}
+
+		return [
+			'years'         => $years,
+			'selectedYear'  => $year,
+			'periods'       => $periods,
+			'periodLabels'  => $this->periodLabels($periods),
+			'defaultPeriod' => $default,
+			'workersList'   => $this->generalModel->get_user(['state' => 1]) ?: [],
+		];
+	}
+
+	/**
+	 * Numero del periodo dentro de su ano (Period 7), igual que en Remittance y en periodList
+	 * @since 16/12/2026
+	 */
+	private function period_number(array $period): ?int
+	{
+		$ids = array_map('intval', array_column($this->payrollModel->get_periods_year((int)$period['year_period']), 'id_period'));
+		$pos = array_search((int)$period['id_period'], $ids, true);
+
+		return $pos === false ? null : $pos + 1;
 	}
 
 	/**

@@ -1646,7 +1646,7 @@ class GeneralModel extends Model
 		if (array_key_exists('to', $arrData)) {
 			$builder->where('T.start <=', $arrData['to']);
 		}
-		$builder->orderBy('id_task', 'ASC');
+		$builder->orderBy('start ASC, id_task ASC'); // por fecha: las horas que agrega el admin quedan en su dia
 
 		$result = $builder->get()->getResultArray();
 		return !empty($result) ? $result : false;
@@ -1777,6 +1777,10 @@ class GeneralModel extends Model
 
 		if (!empty($arrData['idEmployee'])) {
 			$builder->where('T.fk_id_user', $arrData['idEmployee']);
+		}
+
+		if (!empty($arrData['idPeriod'])) {
+			$builder->where('P.id_period', $arrData['idPeriod']);
 		}
 
 		if (!empty($arrData['from'])) {

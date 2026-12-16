@@ -442,6 +442,94 @@ class PayrollModel extends Model
 	}
 
 	/**
+	 * Admin agrega un task completo (start y finish) a un trabajador que olvido marcar.
+	 * $data: idUser, idJob, description, start, finish, idWeakPeriod, adminName
+	 * @since 16/12/2026
+	 */
+	public function save_admin_task(array $data): bool
+	{
+		$observation = '********************<br><strong>Added by ADMIN: ' . esc($data['adminName']) . '.</strong>'
+			. '<br>Date: ' . date('Y-m-d G:i:s') . '<br>********************';
+
+		return $this->db->table('task')->insert([
+			'fk_id_user'          => $data['idUser'],
+			'fk_id_operation'     => 1,
+			'fk_id_job'           => $data['idJob'],
+			'fk_id_job_finish'    => $data['idJob'],
+			'task_description'    => $data['description'],
+			'start'               => $data['start'],
+			'finish'              => $data['finish'],
+			'observation'         => $observation,
+			'signature'           => '',
+			'address_start'       => '',
+			'address_finish'      => '',
+			'fk_id_weak_period'   => $data['idWeakPeriod'],
+			'period_status'       => 1,
+			'hours_start_project' => 0,
+		] + $this->calculateWorkingTime($data['start'], $data['finish']));
+	}
+
+	/**
+	 * True si el trabajador tiene otro task que se cruza con el rango (un task abierto cuenta hasta hoy)
+	 * @since 16/12/2026
+	 */
+	public function has_overlapping_task(int $idUser, string $start, string $finish, ?int $excludeTask = null): bool
+	{
+		$builder = $this->db->table('task')
+			->where('fk_id_user', $idUser)
+			->where('start <', $finish)
+			// Un task abierto (finish en cero) cuenta como maximo 16 h desde su inicio, asi uno olvidado no bloquea para siempre.
+			// No se compara con '0000-00-00' por el modo estricto de MySQL; los de duracion cero (finish = start) se comparan normal.
+			->groupStart()
+				->where('finish >', $start)
+				->orGroupStart()
+					->groupStart()
+						->where("finish < '1000-01-01'", null, false)
+						->orWhere('finish IS NULL', null, false)
+					->groupEnd()
+					->where('start >', date('Y-m-d H:i:s', strtotime($start) - 16 * 3600))
+				->groupEnd()
+			->groupEnd();
+
+		if ($excludeTask) {
+			$builder->where('id_task !=', $excludeTask);
+		}
+
+		return $builder->countAllResults() > 0;
+	}
+
+	/**
+	 * Paystub REGULAR del empleado en el periodo (o null): commit 1 = generado, 2 = borrador
+	 * @since 16/12/2026
+	 */
+	public function get_regular_paystub_commit(int $idUser, int $idPeriod): ?int
+	{
+		$row = $this->db->table('payroll_paystub')
+			->select('commit')
+			->where('fk_id_employee', $idUser)
+			->where('fk_id_period', $idPeriod)
+			->where('paystub_type', PAYSTUB_REGULAR)
+			->orderBy('commit', 'ASC')
+			->get(1)->getRowArray();
+
+		return $row ? (int)$row['commit'] : null;
+	}
+
+	/**
+	 * Periodo (id_period) al que pertenece una semana
+	 * @since 16/12/2026
+	 */
+	public function get_period_by_weak(int $idWeakPeriod): ?int
+	{
+		$row = $this->db->table('payroll_period_weaks')
+			->select('fk_id_period')
+			->where('id_period_weak', $idWeakPeriod)
+			->get()->getRowArray();
+
+		return $row ? (int)$row['fk_id_period'] : null;
+	}
+
+	/**
 	 * Busca la semana (mitad del periodo) que contiene la fecha.
 	 * Si hay periodos traslapados gana el mas reciente.
 	 * @since 26/10/2026
