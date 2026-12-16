@@ -849,6 +849,7 @@
         $('#dataTablesPayroll').DataTable({
             autoWidth: false,
             "ordering": true,
+            "order": [], // respeta el orden del servidor: empleado y fecha/hora de inicio
             paging: false
         });
 

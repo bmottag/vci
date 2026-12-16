@@ -328,7 +328,12 @@ class GeneralModel extends Model
 			$builder->where($arrData["column"], $arrData["idWorkOrder"]);
 		}
 
-        $builder->orderBy('id_task', 'desc');
+		if (!empty($arrData["orderByStart"])) {
+			// por empleado y fecha, igual que el Time Sheet y el Paystub
+			$builder->orderBy('U.first_name ASC, U.last_name ASC, T.start ASC, T.id_task ASC');
+		} else {
+			$builder->orderBy('id_task', 'desc');
+		}
 
 		if (isset($arrData["limit"])) {
             $builder->limit($arrData["limit"]);
@@ -1791,7 +1796,7 @@ class GeneralModel extends Model
 			$builder->where('T.start <=', $arrData['to']);
 		}
 
-		$builder->orderBy('U.first_name, U.last_name, T.start', 'ASC');
+		$builder->orderBy('U.first_name ASC, U.last_name ASC, T.start ASC, T.id_task ASC');
 
 		return $builder->get()->getResultArray();
 	}
