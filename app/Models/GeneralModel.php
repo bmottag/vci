@@ -328,7 +328,12 @@ class GeneralModel extends Model
 			$builder->where($arrData["column"], $arrData["idWorkOrder"]);
 		}
 
-        $builder->orderBy('id_task', 'desc');
+		if (!empty($arrData["orderByStart"])) {
+			// por empleado y fecha, igual que el Time Sheet y el Paystub
+			$builder->orderBy('U.first_name ASC, U.last_name ASC, T.start ASC, T.id_task ASC');
+		} else {
+			$builder->orderBy('id_task', 'desc');
+		}
 
 		if (isset($arrData["limit"])) {
             $builder->limit($arrData["limit"]);
@@ -1646,7 +1651,7 @@ class GeneralModel extends Model
 		if (array_key_exists('to', $arrData)) {
 			$builder->where('T.start <=', $arrData['to']);
 		}
-		$builder->orderBy('id_task', 'ASC');
+		$builder->orderBy('start ASC, id_task ASC'); // por fecha: las horas que agrega el admin quedan en su dia
 
 		$result = $builder->get()->getResultArray();
 		return !empty($result) ? $result : false;
@@ -1678,7 +1683,11 @@ class GeneralModel extends Model
 		if (array_key_exists('year', $arrData)) {
 			$builder->where('X.year_period', $arrData['year']);
 		}
-		$builder->orderBy('W.first_name, W.last_name, P.fk_id_period', 'ASC');
+		//paystubType: PAYSTUB_REGULAR, o un arreglo de tipos (bonos)
+		if (array_key_exists('paystubType', $arrData)) {
+			$builder->whereIn('P.paystub_type', (array)$arrData['paystubType']);
+		}
+		$builder->orderBy('W.first_name, W.last_name, X.date_start, P.id_paystub', 'ASC');
 
 		$result = $builder->get()->getResultArray();
 		return !empty($result) ? $result : false;
@@ -1720,6 +1729,7 @@ class GeneralModel extends Model
 		return $this->db->table('payroll_bank_time')->insert([
 			'fk_id_period'    => $arrData['idPeriod'],
 			'fk_id_employee'  => $arrData['idEmployee'],
+			'fk_id_paystub'   => $arrData['idPaystub'] ?? null,
 			'time_in'         => $arrData['bankTimeAdd'],
 			'time_out'        => $arrData['bankTimeSubtract'],
 			'balance'         => $arrData['bankNewBalance'],
@@ -1774,6 +1784,10 @@ class GeneralModel extends Model
 			$builder->where('T.fk_id_user', $arrData['idEmployee']);
 		}
 
+		if (!empty($arrData['idPeriod'])) {
+			$builder->where('P.id_period', $arrData['idPeriod']);
+		}
+
 		if (!empty($arrData['from'])) {
 			$builder->where('T.start >=', $arrData['from']);
 		}
@@ -1782,7 +1796,7 @@ class GeneralModel extends Model
 			$builder->where('T.start <=', $arrData['to']);
 		}
 
-		$builder->orderBy('U.first_name, U.last_name, T.start', 'ASC');
+		$builder->orderBy('U.first_name ASC, U.last_name ASC, T.start ASC, T.id_task ASC');
 
 		return $builder->get()->getResultArray();
 	}
@@ -1804,6 +1818,12 @@ class GeneralModel extends Model
 		if (array_key_exists('idUser', $arrData)) {
 			$builder->where('T.fk_id_employee', $arrData['idUser']);
 		}
+		if (array_key_exists('idPeriod', $arrData)) {
+			$builder->where('T.fk_id_period', $arrData['idPeriod']);
+		}
+		if (array_key_exists('idPaystub', $arrData)) {
+			$builder->where('T.fk_id_paystub', $arrData['idPaystub']);
+		}
 
 		$builder->orderBy('id_bank_time', 'DESC');
 
@@ -1814,6 +1834,22 @@ class GeneralModel extends Model
 		}
 
 		return $query->getNumRows() >= 1 ? $query->getResultArray() : false;
+	}
+
+	/**
+	 * Saldo actual del bank time del empleado (balance del ultimo movimiento)
+	 * @since 25/11/2026
+	 */
+	public function get_bank_time_balance(int $idUser): float
+	{
+		$row = $this->db->table('payroll_bank_time')
+			->select('balance')
+			->where('fk_id_employee', $idUser)
+			->orderBy('id_bank_time', 'DESC')
+			->get(1)
+			->getRowArray();
+
+		return $row ? (float)$row['balance'] : 0.0;
 	}
 
 	/**

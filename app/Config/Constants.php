@@ -123,4 +123,7 @@ defined('IN_PROGRESS')   or define('IN_PROGRESS', 1);
 defined('REVISED')   or define('REVISED', 2);
 defined('SEND_TO_CLIENT')   or define('SEND_TO_CLIENT', 3);
 defined('CLOSED')   or define('CLOSED', 4);
-defined('ACCOUNTING')   or define('ACCOUNTING', 5);
+defined('ACCOUNTING')   or define('ACCOUNTING', 5);//PAYSTUB TYPES (payroll_paystub.paystub_type)
+defined('PAYSTUB_REGULAR')   or define('PAYSTUB_REGULAR', 1);
+defined('PAYSTUB_BONUS')   or define('PAYSTUB_BONUS', 2);
+defined('PAYSTUB_BANK_TIME_BONUS')   or define('PAYSTUB_BANK_TIME_BONUS', 3);

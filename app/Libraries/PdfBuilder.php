@@ -35,9 +35,14 @@ class PdfBuilder
         return $pdf;
     }
 
-    public function createWithHeader(string $title, string $subtitle = ''): VciPDF
+    /**
+     * @param array $margins [left, top, right, bottom] en mm; vacio = margenes por defecto de TCPDF
+     */
+    public function createWithHeader(string $title, string $subtitle = '', string $orientation = 'P', array $margins = []): VciPDF
     {
-        $pdf = new VciPDF();
+        [$left, $top, $right, $bottom] = $margins ?: [PDF_MARGIN_LEFT, PDF_MARGIN_TOP, PDF_MARGIN_RIGHT, PDF_MARGIN_BOTTOM];
+
+        $pdf = new VciPDF($orientation);
         $pdf->setVciHeaderInfo($title, $subtitle);
 
         $pdf->SetCreator('VCI');
@@ -45,9 +50,9 @@ class PdfBuilder
         $pdf->SetTitle($title);
 
         $pdf->setPrintFooter(false);
-        $pdf->SetMargins(PDF_MARGIN_LEFT, PDF_MARGIN_TOP, PDF_MARGIN_RIGHT);
+        $pdf->SetMargins($left, $top, $right);
         $pdf->SetHeaderMargin(PDF_MARGIN_HEADER);
-        $pdf->SetAutoPageBreak(true, PDF_MARGIN_BOTTOM);
+        $pdf->SetAutoPageBreak(true, $bottom);
         $pdf->SetFont('dejavusans', '', 8);
 
         $pdf->AddPage();
@@ -60,6 +65,7 @@ class VciPDF extends TCPDF
 {
     private string $vciTitle    = '';
     private string $vciSubtitle = '';
+    public string $vciFooter    = ''; // texto del pie de pagina (ver Footer())
 
     public function setVciHeaderInfo(string $title, string $subtitle): void
     {
@@ -86,6 +92,22 @@ class VciPDF extends TCPDF
             $this->Cell(0, 4, $line, 0, 2, 'L');
         }
 
+        $this->SetTextColor(0, 0, 0);
+    }
+
+    /**
+     * Pie de pagina: texto a la izquierda y "Page x of y" a la derecha.
+     * Solo se dibuja si se activa con setPrintFooter(true)
+     */
+    public function Footer(): void
+    {
+        $this->SetY(-10);
+        $this->SetDrawColor(200, 200, 200);
+        $this->Line($this->original_lMargin, $this->GetY(), $this->getPageWidth() - $this->original_rMargin, $this->GetY());
+        $this->SetFont('dejavusans', '', 6.5);
+        $this->SetTextColor(120, 120, 120);
+        $this->Cell(0, 5, $this->vciFooter, 0, 0, 'L');
+        $this->Cell(0, 5, $this->getAliasRightShift() . 'Page ' . $this->getAliasNumPage() . ' of ' . $this->getAliasNbPages(), 0, 0, 'R');
         $this->SetTextColor(0, 0, 0);
     }
 }

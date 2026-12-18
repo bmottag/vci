@@ -1,5 +1,23 @@
 <div id="page-wrapper">
 	<br>
+
+	<?php if (session()->getFlashdata('retornoExito')): ?>
+		<div class="alert alert-success">
+			<span class="glyphicon glyphicon-ok" aria-hidden="true"></span>
+			<?= session()->getFlashdata('retornoExito') ?>
+		</div>
+	<?php endif; ?>
+
+	<?php
+	// Todos los trabajadores (empleados y subcontratistas); al guardar vuelve a este reporte
+	$contractType    = 0;
+	$addTaskReturnTo = 'timesheet';
+	// Etiqueta del periodo con el color del boton Go back (btn-warning)
+	$badgeColor      = '#f0ad4e';
+	$badgeSubColor   = '#fff3e0';
+	include __DIR__ . '/add_task_button.php';
+	?>
+
 	<?php
 	if (!$info) {
 	?>
@@ -7,9 +25,13 @@
 			<div class="col-lg-12">
 				<div class="panel panel-warning">
 					<div class="panel-heading">
-						<a class="btn btn-warning btn-xs" href=" <?php echo base_url() . 'payroll/payrollSearchTimeSheet'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a>
-						<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - DAILY TIME SHEET </b>
-						<br><b>Daterange: </b> <?php echo $from . '-' . $to; ?>
+						<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+							<div>
+								<a class="btn btn-warning btn-xs" href=" <?php echo base_url() . 'payroll/payrollSearchTimeSheet'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a>
+								<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - DAILY TIME SHEET</b>
+							</div>
+							<?php include __DIR__ . '/period_badge.php'; ?>
+						</div>
 					</div>
 
 					<div class="panel-body">
@@ -23,6 +45,16 @@
 		<?php
 	} else {
 
+		// "HH:MM[:SS]" -> segundos (solo horas y minutos, como se muestra cada registro) y segundos -> "HH:MM"
+		$hhmmToSeconds = function ($time): int {
+			if (empty($time)) {
+				return 0;
+			}
+			$parts = explode(':', (string)$time);
+			return ((int)$parts[0] * 3600) + ((int)($parts[1] ?? 0) * 60);
+		};
+		$secondsToHhmm = fn(int $seconds): string => sprintf('%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60));
+
 		foreach ($info as $lista) :
 			$employeeName = $lista['employee_name'];
 			$infoPayrollUser = $lista['tasks'];
@@ -31,12 +63,12 @@
 				<div class="col-lg-12">
 					<div class="panel panel-warning">
 						<div class="panel-heading">
-							<div class="row">
-								<div class="col-lg-12">
+							<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+								<div>
 									<a class="btn btn-warning btn-xs" href=" <?php echo base_url() . 'payroll/payrollSearchTimeSheet'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a>
 									<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT - DAILY TIME SHEET</b>
-									<br><b>Daterange: </b> <?php echo $from . '-' . $to; ?>
 								</div>
+								<?php include __DIR__ . '/period_badge.php'; ?>
 							</div>
 						</div>
 
@@ -52,34 +84,25 @@
 										<th class='text-left'><small>Address</small></th>
 										<th class='text-left'><small>Task Description</small></th>
 										<th class='text-left'><small>Observation</small></th>
-										<th class='text-right'><small>Working Hours <small>(HH:MM)<small></small></th>
-										<th class='text-right'><small>Regular Hours <small>(HH:MM)<small></small></th>
-										<th class='text-right'><small>Overtime Hours <small>(HH:MM)<small></small></th>
+										<th class='text-right'><small>Working Hours <small>(HH:MM)</small></small></th>
+										<th class='text-right'><small>Regular Hours <small>(HH:MM)</small><br><small class='text-muted'>up to 8 h per day</small></small></th>
+										<th class='text-right'><small>Overtime Hours <small>(HH:MM)</small><br><small class='text-muted'>over 8 h per day</small></small></th>
 									</tr>
 								</thead>
 								<tbody>
 									<?php
-									$totalHours = 0;
-									$totalHoursNew = 0;
-									$totalRegularNew = 0;
-									$totalOvertimeNew = 0;
-									if ($infoPayrollUser) {
-										$totalRegular = 0;
-										$totalOvertime = 0;
-										$totalRegularWeek = 0;
-										$weeklyOvertime = 0;
+									$periodTotals = ['working' => 0, 'regular' => 0, 'overtime' => 0];
+
+									// Cada semana: sus registros y al terminar la linea con el subtotal de la semana
+									foreach ($periodWeeks as $week) :
+										$weekTotals = ['working' => 0, 'regular' => 0, 'overtime' => 0];
+
 										foreach ($infoPayrollUser as $lista) :
+											if ((int)$lista['fk_id_weak_period'] !== (int)$week['id_period_weak']) {
+												continue;
+											}
 											echo "<tr>";
-											echo "<td><small><strong>Start:</strong><br>" . date('M j, Y - G:i', strtotime($lista['start'])) . "<br><strong>Finish:</strong><br>" . date('M j, Y - G:i', strtotime($lista['finish'])) . "</small><br>";
-											/*
-											SE ELIMINO ESTA OPCION PORQUE SE PASO PARA EL CALENDARIO DESDE FEB 25
-									?>
-											<a href="<?php echo base_url("report/botonEditHour/" . $lista['id_task']); ?>" class="btn btn-info btn-xs">
-												Edit Hours <span class="glyphicon glyphicon-edit" aria-hidden="true">
-											</a>
-									<?php
-											*/
-											echo "</td>";
+											echo "<td><small><strong>Start:</strong><br>" . date('M j, Y - G:i', strtotime($lista['start'])) . "<br><strong>Finish:</strong><br>" . date('M j, Y - G:i', strtotime($lista['finish'])) . "</small></td>";
 											echo "<td><small><strong>Start:</strong><br>" . $lista['job_start'] . "<br><strong>Finish:</strong><br>" . $lista['job_finish'] . "</small></td>";
 											echo "<td><small><strong>Start:</strong><br>" . $lista['address_start'] . "<br><strong>Finish:</strong><br>" . $lista['address_finish'] . "</small></td>";
 											echo "<td class='text-left'><small>" . $lista['task_description'] . "</small></td>";
@@ -88,62 +111,40 @@
 											echo "<td class='text-right'><small>" . substr($lista['regular_hours_new'], 0, 5) . "</small></td>";
 											echo "<td class='text-right'><small>" . substr($lista['overtime_hours_new'], 0, 5) . "</small></td>";
 											echo "</tr>";
-											$totalHours = $lista['working_hours'] + $totalHours;
-											$totalRegular = $lista['regular_hours'] + $totalRegular;
-											$totalOvertime = $lista['overtime_hours'] + $totalOvertime;
 
-											if($lista['working_hours_new']){
-												$partsTotal = explode(':', $lista['working_hours_new']);
-												$totalHoursNew += ($partsTotal[0] * 3600) + ($partsTotal[1] * 60);
-											}
-
-											if($lista['regular_hours_new']){
-												$partsRegular = explode(':', $lista['regular_hours_new']);
-												$totalRegularNew += ($partsRegular[0] * 3600) + ($partsRegular[1] * 60);
-											}
-
-											if($lista['overtime_hours_new']){
-												$partsOvertime = explode(':', $lista['overtime_hours_new']);
-												$totalOvertimeNew += ($partsOvertime[0] * 3600) + ($partsOvertime[1] * 60);
-											}
-
-$userRol = session()->get('rol');
-if ($userRol == ID_ROL_SUPER_ADMIN) {
-
-
-											$hoursTotalTEST = floor($totalHoursNew / 3600);
-											$minsTotalTEST = floor(($totalHoursNew / 60) % 60);
-	
-											$hoursRegularTEST = floor($totalRegularNew / 3600);
-											$minsRegularTEST = floor(($totalRegularNew / 60) % 60);
-	
-											$hoursOvertimeTEST = floor($totalOvertimeNew / 3600);
-											$minsOvertimeTEST = floor(($totalOvertimeNew / 60) % 60);
-											echo "<tr>";
-											echo "<td class='text-right' colspan='6'><small><strong>Total weekly hours:<br>" . sprintf('%02d:%02d', $hoursTotalTEST, $minsTotalTEST)  . "</strong></small></td>";
-											echo "<td class='text-right'><small><strong>Total daily regular hours per week:<br>" . sprintf('%02d:%02d', $hoursRegularTEST, $minsRegularTEST) . "</strong></small></td>";
-											echo "<td class='text-right'><small><strong>Total daily overtime per week:<br>" . sprintf('%02d:%02d', $hoursOvertimeTEST, $minsOvertimeTEST) . "</strong></small></td>";
-											echo "</tr>";
-}
-
-
+											$weekTotals['working']  += $hhmmToSeconds($lista['working_hours_new']);
+											$weekTotals['regular']  += $hhmmToSeconds($lista['regular_hours_new']);
+											$weekTotals['overtime'] += $hhmmToSeconds($lista['overtime_hours_new']);
 										endforeach;
-										$hoursTotal = floor($totalHoursNew / 3600);
-										$minsTotal = floor(($totalHoursNew / 60) % 60);
 
-										$hoursRegular = floor($totalRegularNew / 3600);
-										$minsRegular = floor(($totalRegularNew / 60) % 60);
-
-										$hoursOvertime = floor($totalOvertimeNew / 3600);
-										$minsOvertime = floor(($totalOvertimeNew / 60) % 60);
-										echo "<tr>";
-										echo "<td class='text-right' colspan='6'><small><strong>Total weekly hours:<br>" . sprintf('%02d:%02d', $hoursTotal, $minsTotal)  . "</strong></small></td>";
-										echo "<td class='text-right'><small><strong>Total daily  regular hours per week:<br>" . sprintf('%02d:%02d', $hoursRegular, $minsRegular) . "</strong></small></td>";
-										echo "<td class='text-right'><small><strong>Total daily overtime per week:<br>" . sprintf('%02d:%02d', $hoursOvertime, $minsOvertime) . "</strong></small></td>";
-										echo "</tr>";
-									}
+										foreach ($periodTotals as $key => $value) {
+											$periodTotals[$key] += $weekTotals[$key];
+										}
 									?>
+										<!-- 8 celdas sin colspan: DataTables no acepta colspan en el tbody -->
+										<tr class="active">
+											<td></td><td></td><td></td><td></td>
+											<td class="text-right" style="white-space: nowrap;">
+												<small><strong>Week <?= (int)$week['weak_number']; ?></strong>
+												(<?= date('M j', strtotime($week['date_weak_start'])); ?> &ndash; <?= date('M j', strtotime($week['date_weak_finish'])); ?>)</small>
+											</td>
+											<td class="text-right"><small><strong><?= $secondsToHhmm($weekTotals['working']); ?></strong></small></td>
+											<td class="text-right"><small><strong><?= $secondsToHhmm($weekTotals['regular']); ?></strong></small></td>
+											<td class="text-right"><small><strong><?= $secondsToHhmm($weekTotals['overtime']); ?></strong></small></td>
+										</tr>
+									<?php endforeach; ?>
 								</tbody>
+								<tfoot>
+									<tr class="warning" style="border-top: 2px solid #f0ad4e;">
+										<td class="text-right" colspan="5">
+											<strong>Total Period<?= !empty($periodNumber) ? ' ' . (int)$periodNumber : ''; ?></strong>
+											<small>(<?= date('M j', strtotime($infoPeriod[0]['date_start'])); ?> &ndash; <?= date('M j, Y', strtotime($infoPeriod[0]['date_finish'])); ?>)</small>
+										</td>
+										<td class="text-right"><strong><?= $secondsToHhmm($periodTotals['working']); ?></strong></td>
+										<td class="text-right"><strong><?= $secondsToHhmm($periodTotals['regular']); ?></strong></td>
+										<td class="text-right"><strong><?= $secondsToHhmm($periodTotals['overtime']); ?></strong></td>
+									</tr>
+								</tfoot>
 							</table>
 						</div>
 					</div>
@@ -154,6 +155,16 @@ if ($userRol == ID_ROL_SUPER_ADMIN) {
 	}
 	?>
 </div>
+
+<!--INICIO Modal Add Missing Hours-->
+<div class="modal fade text-center" id="modal" tabindex="-1" role="dialog" aria-labelledby="myModalLabel">
+	<div class="modal-dialog" role="document">
+		<div class="modal-content" id="tablaDatos">
+
+		</div>
+	</div>
+</div>
+<!--FIN Modal-->
 
 <!-- Tables -->
 <script>

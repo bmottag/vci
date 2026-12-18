@@ -723,7 +723,7 @@ class Dashboard extends BaseController
 		if ($view === "all") {
 			// Si la vista es "all", obtener todas las consultas
 			foreach ($viewsMapping as $key => $method) {
-				$data[$key] = $this->generalModel->$method($arrParam);
+				$data[$key] = $this->generalModel->$method($key === 'payrollInfo' ? $arrParam + ['orderByStart' => true] : $arrParam);
 			}
 
 			if (!empty($data["workOrderCheck"]) && !empty($data["planningInfo"])) {
@@ -815,7 +815,7 @@ class Dashboard extends BaseController
 		} elseif (isset($viewsMapping[$view])) {
 			// Si la vista es una específica, obtener solo esa
 			$method = $viewsMapping[$view];
-			$data[$view] = $this->generalModel->$method($arrParam);
+			$data[$view] = $this->generalModel->$method($view === 'payrollInfo' ? $arrParam + ['orderByStart' => true] : $arrParam);
 
 			if ($view === "planningInfo") {
 				if (!empty($data['planningInfo'])) {

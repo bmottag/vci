@@ -1,3 +1,5 @@
+<?php include __DIR__ . '/paystub_styles.php'; ?>
+
 <div id="page-wrapper">
 	<br>
 
@@ -15,6 +17,8 @@
 		</div>
 	<?php endif; ?>
 
+	<?php include __DIR__ . '/add_task_button.php'; ?>
+
 	<?php
 		if(!$info){
 	?>
@@ -22,10 +26,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-violeta">
 				<div class="panel-heading">
-					<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-					<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT </b>
-					<br><b>Period Beginning: </b> <?php echo $infoPeriod[0]["date_start"]; ?>
-					<br><b>Period Ending: </b> <?php echo $infoPeriod[0]["date_finish"]; ?>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
+					</div>
 				</div>
 
 				<div class="panel-body">
@@ -58,7 +65,7 @@
 
 			foreach ($info as $lista):
 				$arrParam = array("idUser" => $lista['fk_id_user']);
-				$infoUser = $this->general_model->get_user($arrParam);
+				$infoUser = $generalModel->get_user($arrParam);
 				$employeeName = $infoUser[0]["first_name"] . ' ' . $infoUser[0]["last_name"];
 				$employeeHourRate = $infoUser[0]["employee_rate"];
 				$employeeType = $infoUser[0]["employee_type"];
@@ -70,34 +77,46 @@
 					"idPeriod" => $idPeriod,
 					"weakNumber" => 1
 				);
-				$infoPayrollUser1 = $this->general_model->get_task_by_period($arrParam);
+				$infoPayrollUser1 = $generalModel->get_task_by_period($arrParam);
 
 				$arrParam = array(
 					"idUser" => $lista['fk_id_user'],
 					"idPeriod" => $idPeriod,
 					"weakNumber" => 2
 				);
-				$infoPayrollUser2 = $this->general_model->get_task_by_period($arrParam);
+				$infoPayrollUser2 = $generalModel->get_task_by_period($arrParam);
 
 				//buscar por perido y por usuario si ya tiene guardado el paystub
 				$arrParam = array(
 					"idEmployee" => $lista['fk_id_user'],
-					"idPeriod" => $idPeriod
+					"idPeriod" => $idPeriod,
+					"paystubType" => PAYSTUB_REGULAR
 				);
-				$infoPaystub = $this->general_model->get_paystub_by_period($arrParam);
+				$infoPaystub = $generalModel->get_paystub_by_period($arrParam);
 
 				//si ya se guardo el paystub entonces tomo esos valores 
+				//en borrador (commit 2) se puede elegir el rate y tipo actuales del empleado con ?useCurrent=<idUser>
+				$currentHourRate = $employeeHourRate;
+				$currentType = $employeeType;
+				$draftChanged = false;
+				$usingCurrent = false;
 				if($infoPaystub){
-					$employeeHourRate = $infoPaystub[0]["employee_rate_paystub"];
-					$employeeType = $infoPaystub[0]["employee_type_paystub"];
+					$isDraft = $infoPaystub[0]["commit"] != 1;
+					$draftChanged = $isDraft && ((float)$infoPaystub[0]["employee_rate_paystub"] != (float)$currentHourRate || $infoPaystub[0]["employee_type_paystub"] != $currentType);
+					$usingCurrent = $draftChanged && ($useCurrentFor ?? 0) == $lista['fk_id_user'];
+					if(!$usingCurrent){
+						$employeeHourRate = $infoPaystub[0]["employee_rate_paystub"];
+						$employeeType = $infoPaystub[0]["employee_type_paystub"];
+					}
 				}
+				$pageUrl = base_url('payroll/payrollSearchForm/' . $contractType . '/' . $idPeriod . '/' . $lista['fk_id_user']);
 
 				//buscar el total de valores por año y usuario
 				$arrParam = array(
 					"idUser" => $lista['fk_id_user'],
 					"year" => $infoPeriod[0]['year_period']
 				);
-				$infoTotalYear = $this->general_model->get_total_yearly($arrParam);
+				$infoTotalYear = $generalModel->get_total_yearly($arrParam);
 
 				//si hay registro envio el id del registro
 				$idTotalYear = $infoTotalYear?$infoTotalYear[0]['id_total_yearly']:'';
@@ -107,10 +126,13 @@
 		<div class="col-lg-12">
 			<div class="panel panel-violeta">
 				<div class="panel-heading">
-					<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
-					<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT </b>
-					<br><b>Period Beginning: </b> <?php echo $infoPeriod[0]["date_start"]; ?>
-					<br><b>Period Ending: </b> <?php echo $infoPeriod[0]["date_finish"]; ?>
+					<div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+						<div>
+							<a class="btn btn-violeta btn-xs" href=" <?php echo base_url().'payroll/payrollSearchForm'; ?> "><span class="glyphicon glyphicon glyphicon-chevron-left" aria-hidden="true"></span> Go back </a> 
+							<i class="fa fa-clock-o fa-fw"></i> <b>PAYROLL REPORT</b>
+						</div>
+						<?php include __DIR__ . '/period_badge.php'; ?>
+					</div>
 				</div>
 
 				<div class="panel-body">
@@ -118,8 +140,14 @@
 						<h2><i class="fa fa-user"></i> <b>Employee: </b> <?php echo $employeeName; ?>
 							<br><small><b>Hour rate: </b>$ <?php echo $employeeHourRate; ?></small>
 							<br><small><b>Type: </b><?php echo $type = $employeeType==1?'Field':'Admin'; ?></small>
-							<br><small><b>Is using Bank Time: </b><?php echo $bankTime==1?'Active':'Inactive'; ?></small>
+							<br><small><b>Is using Bank Time: </b><?php echo $bankTime==1?'Active':'Inactive'; ?>
+							<?php if($bankTime==1){ ?>
+								<a class="btn btn-info btn-xs" href="<?php echo base_url('payroll/bankTimeHistory/' . $lista['fk_id_user']); ?>" target="_blank" rel="noopener">
+									<i class="fa fa-university"></i> Bank Time history
+								</a>
+							<?php } ?></small>
 						</h2>
+						<?php include __DIR__ . '/paystub_draft_rate_alert.php'; ?>
 					</div>
 					<table width="100%" class="table table-hover" id="dataTables">
 						<thead>
@@ -141,6 +169,17 @@
 							$actualOvertimeHours2 = 0;
 							$hoursTotalFraction1 = 0;
 							$hoursTotalFraction2 = 0;
+							//explicacion de como salen las horas regulares y overtime de cada semana (se muestra antes del CUT-OFF)
+							$weekNotes = [];
+							$weekNote = function ($week, $worked, $dailyOvertime, $weeklyOvertime, $regular, $overtime) {
+								$f = fn($n) => number_format($n, 3);
+								if ($weeklyOvertime > $dailyOvertime) {
+									$rule = "the hours above 44 for the week ({$f($weeklyOvertime)}) are more than the daily overtime ({$f($dailyOvertime)}), so the weekly rule is used";
+								} else {
+									$rule = "the daily overtime ({$f($dailyOvertime)}) is equal to or more than the hours above 44 for the week ({$f($weeklyOvertime)}), so the daily totals are used";
+								}
+								return "<b>{$week}:</b> {$f($worked)} h worked; {$rule}: <b>{$f($regular)}</b> regular + <b>{$f($overtime)}</b> overtime.";
+							};
 							if($infoPayrollUser1)
 							{
 								echo "<tr><td class='text-left' colspan='6'>";
@@ -200,6 +239,7 @@
 
 								$actualRegularHours1 = $weeklyOvertime > $hoursOvertimeFraction1 ? $totalRegularWeek : $hoursRegularFraction1;
 								$actualOvertimeHours1 = $weeklyOvertime > $hoursOvertimeFraction1 ? $weeklyOvertime : $hoursOvertimeFraction1;
+								$weekNotes[] = $weekNote('First week', $hoursTotalFraction1, $hoursOvertimeFraction1, $weeklyOvertime, $actualRegularHours1, $actualOvertimeHours1);
 							
 								echo "<tr><td></td><td></td><td></td>";
 								echo "<td class='text-right'>";
@@ -271,6 +311,7 @@
 
 								$actualRegularHours2 = $weeklyOvertime > $hoursOvertimeFraction2 ? $totalRegularWeek : $hoursRegularFraction2;
 								$actualOvertimeHours2 = $weeklyOvertime > $hoursOvertimeFraction2 ? $weeklyOvertime : $hoursOvertimeFraction2;
+								$weekNotes[] = $weekNote('Second week', $hoursTotalFraction2, $hoursOvertimeFraction2, $weeklyOvertime, $actualRegularHours2, $actualOvertimeHours2);
 							
 								echo "<tr><td></td><td></td><td></td>";
 								echo "<td class='text-right'>";
@@ -291,82 +332,90 @@
 									$takeFromBanktime = 0;
 									$newBankTimeBalance = 0;
 
+									// Resumen CUT-OFF alineado con las columnas Time Worked / Time Regular / Daily Overtime (solo diseno)
+									// $cells: [[label, value], ...] una por columna
+									$cutoffRow = function ($title, array $cells, $first = true) {
+										$style = ($first ? 'border-top:2px solid #a94442;' : 'border-top:1px dashed #ebccd1;') . 'vertical-align:middle;color:#a94442;';
+										$html  = "<tr style='background:#fdf7f7'>"
+											. "<td colspan='2' class='text-right' style='{$style}'>{$title}</td>";
+										foreach ($cells as [$label, $value]) {
+											$html .= "<td class='text-right' style='{$style}'>"
+												. "<div style='font-size:11px;text-transform:uppercase;letter-spacing:.5px'>{$label}</div>"
+												. "<div style='font-size:18px;font-weight:bold'>{$value}</div>"
+												. "</td>";
+										}
+										return $html . "</tr>";
+									};
+									// Fila con la explicacion de las horas del CUT-OFF; $lines: una linea por renglon
+									$explainRow = function (array $lines) {
+										return "<tr><td colspan='5' class='text-left' style='border-top:1px dashed #ebccd1;font-size:12px;line-height:1.6;color:#777;padding:8px 10px'>"
+											. "<i class='fa fa-info-circle'></i> <b>How the cut-off hours were calculated</b><br>"
+											. implode('<br>', $lines)
+											. "</td></tr>";
+									};
+									$f3 = fn($n) => number_format($n, 3);
+
 									if($bankTime == 2){
-										echo "<tr class='danger text-danger'><td></td>";
-										echo "<td class='text-right'><strong>CUT-OFF:</strong></td>";
-										echo "<td class='text-right'><strong>Total worked hours:<br>" . round($totalWorked, 3) . "</strong></td>";
-										echo "<td class='text-right'><strong>Total regular hours:<br>" . round($totalRegularHours, 3) . "</strong></td>";
-										echo "<td class='text-right'><strong>Total overtime hours:<br>" . round($totalOvertimeHours, 3) . "</strong></td>";
-										echo "</tr>";
+										echo $explainRow(array_merge($weekNotes, [
+											"<b>Total regular hours</b> = " . $f3($actualRegularHours1) . " + " . $f3($actualRegularHours2) . " = <b>" . $f3($totalRegularHours) . "</b>"
+											. " &nbsp;·&nbsp; <b>Total overtime hours</b> = " . $f3($actualOvertimeHours1) . " + " . $f3($actualOvertimeHours2) . " = <b>" . $f3($totalOvertimeHours) . "</b>",
+										]));
+										echo $cutoffRow("<i class='fa fa-scissors'></i> <b>CUT-OFF</b>", [
+											['Total worked hours', round($totalWorked, 3)],
+											['Total regular hours', round($totalRegularHours, 3)],
+											['Total overtime hours', round($totalOvertimeHours, 3)],
+										]);
 									}elseif($bankTime == 1){
 
-										//bank time info
-										$arrParam = array(
-											"idUser" => $lista['fk_id_user'],
-											"limit" => 1
-										);
-										$infoBankTime = $this->general_model->get_bank_time($arrParam);
+										//bank time: saldo actual del banco; si el paystub ya se genero, el saldo con el que se genero
+										$bankTimeBalance = ($infoPaystub && $infoPaystub[0]["commit"] == 1)
+											? (float)$infoPaystub[0]["actual_bank_time_balance"]
+											: $generalModel->get_bank_time_balance((int)$lista['fk_id_user']);
 
-										
-										if($infoBankTime){
-											$bankTimeBalance = $infoBankTime[0]["balance"];
-										}
-										//si ya se guardo el paystub entonces tomo esos valores 
-										if($infoPaystub){
-											$bankTimeBalance = $infoPaystub[0]["actual_bank_time_balance"];
-										}
-
-										if($totalWorked >= 88){
-											$payHours = 88;
-											$toBankTime = $totalWorked - 88;
-											$newBankTimeBalance = $bankTimeBalance + $toBankTime;
-											$bankTimeFlag = $totalWorked == 88 ? "":"add";
-										}else{
-											$payHours = $totalWorked;
-											if($bankTimeBalance > 0){
-												$timeNeeded = 88 - $payHours;
-												$bankTimeFlag = "subtract";
-												if($bankTimeBalance >= $timeNeeded){
-													$newBankTimeBalance = $bankTimeBalance - $timeNeeded;
-													$takeFromBanktime = $bankTimeBalance - $newBankTimeBalance;
-													$payHours = $payHours + $takeFromBanktime;
-												}else{
-													$takeFromBanktime = $bankTimeBalance;
-													$payHours = $payHours + $bankTimeBalance;
-												}
-											}
-										}
+										$bankCalc = \App\Libraries\BankTimeCalculator::calculate($totalWorked, $bankTimeBalance);
+										$payHours = $bankCalc['paid_hours'];
+										$toBankTime = $bankCalc['to_bank'];
+										$takeFromBanktime = $bankCalc['from_bank'];
+										$newBankTimeBalance = $bankCalc['new_balance'];
+										$bankTimeFlag = $bankCalc['movement'];
 
 										$totalRegularHours = $payHours;
 										$totalOvertimeHours = 0;
 										
-										echo "<tr class='danger text-danger'><td></td>";
-										echo "<td class='text-right'></td>";
-										echo "<td class='text-right'></td>";
-										echo "<td class='text-right'>Actual Bank Time Balance:</td>";
-										echo "<td class='text-right'><strong>" . $bankTimeBalance . "</strong></td>";
-										echo "</tr>";
-
-										echo "<tr class='danger text-danger'><td></td>";
-										echo "<td class='text-right'><strong>CUT-OFF with BANK TIME:</strong></td>";
-										echo "<td class='text-right'><strong>Total worked hours:<br>" . $totalWorked . "</strong></td>";
-										echo "<td class='text-right'><strong>Total regular hours:<br>" . $payHours . "</strong></td>";
 										if($bankTimeFlag == "add"){
-											echo "<td class='text-right'><strong>Add to Bank Time:<br>" . $toBankTime . "</strong></td>";
+											$bankTimeMove = ['Add to Bank Time', '+' . round($toBankTime, 3)];
 										}elseif($bankTimeFlag == "subtract"){
-											echo "<td class='text-right'><strong>Subtract from Bank Time:<br>" . $takeFromBanktime . "</strong></td>";
+											$bankTimeMove = ['Subtract from Bank Time', '-' . round($takeFromBanktime, 3)];
 										}else{
-											echo "<td class='text-right'></td>";
+											$bankTimeMove = ['Bank Time movement', '0'];
 										}
-										
-										echo "</tr>";
 
-										echo "<tr class='danger text-danger'><td></td>";
-										echo "<td class='text-right'></td>";
-										echo "<td class='text-right'></td>";
-										echo "<td class='text-right'>New Bank Time Balance:</td>";
-										echo "<td class='text-right'><strong>" . $newBankTimeBalance . "</strong></td>";
-										echo "</tr>";
+										//con Bank Time no se paga overtime: todo es regular hasta 88 h por periodo
+										$bankHours = \App\Libraries\BankTimeCalculator::PAID_HOURS;
+										if($toBankTime > 0){
+											$bankNote = $f3($totalWorked) . " h worked; up to {$bankHours} h are paid as regular hours and the extra <b>" . $f3($toBankTime) . "</b> h go to the bank.";
+										}elseif($takeFromBanktime > 0){
+											$bankNote = $f3($totalWorked) . " h worked, " . $f3($bankHours - $totalWorked) . " h missing to reach {$bankHours} h; <b>" . $f3($takeFromBanktime) . "</b> h are taken from the bank (balance " . $f3($bankTimeBalance) . ").";
+										}elseif($payHours >= $bankHours){
+											$bankNote = "{$bankHours} h worked, all paid as regular hours; nothing goes to the bank.";
+										}else{
+											$bankNote = $f3($totalWorked) . " h worked, below {$bankHours} h and there is no bank balance to complete them.";
+										}
+										echo $explainRow([
+											"<b>Bank Time:</b> overtime is not paid; the hours worked in the period are paid as regular hours up to {$bankHours} h.",
+											$bankNote,
+											"<b>Total regular hours</b> = <b>" . $f3($payHours) . "</b> &nbsp;·&nbsp; <b>Total overtime hours</b> = <b>0.000</b>",
+										]);
+										echo $cutoffRow("<i class='fa fa-scissors'></i> <b>CUT-OFF</b><br><small>with Bank Time</small>", [
+											['Total worked hours', round($totalWorked, 3)],
+											['Total regular hours', round($payHours, 3)],
+											['Total overtime hours', round($totalOvertimeHours, 3)],
+										]);
+										echo $cutoffRow("<i class='fa fa-university'></i> <b>BANK TIME</b>", [
+											['Actual balance', round($bankTimeBalance, 3)],
+											$bankTimeMove,
+											['New balance', round($newBankTimeBalance, 3)],
+										], false);
 									}
 
 						?>
@@ -381,22 +430,119 @@
 						//Cost overtime 
 						$cost_overtime = $totalOvertimeHours * $employeeHourRate * 1.5;
 						//Cost Vacation Regular Salary
-						if($employeeType==1){
-							$vacation_rate = 0.096;
-						}else{
-							$vacation_rate = 0.04;
-						}
+						$vacation_rate = \App\Libraries\BankTimeCalculator::vacationRate($employeeType);
 						$cost_vacation = $cost_regular_salary * $vacation_rate;
 						//Gross salary
 						$gross_salary = $cost_regular_salary + $cost_overtime + $cost_vacation;
 
+						//confirmacion con QuickBooks: 1 = coincide con el calculado, 2 = se ingreso el valor de QuickBooks
+						$quickbooksCheck = $infoPaystub ? (int)$infoPaystub[0]['quickbooks_check'] : 0;
+						$quickbooksGross = $quickbooksCheck == 2 ? (float)$infoPaystub[0]['gross_salary'] : '';
+						//Gross Salary con el que se calculan los taxes
+						$grossForTaxes = $quickbooksCheck == 2 ? $quickbooksGross : $gross_salary;
+						$paystubCommitted = $infoPaystub && $infoPaystub[0]["commit"] == 1;
+
+						//CPP, CPP2, EI y TAX calculados (compartido con el bono)
+						include __DIR__ . '/paystub_taxes_calc.php';
+
 					?>
-						<div class="col-lg-2">
-							<div class="panel panel-primary">
+						<?php
+							//valores para ③ Result
+							$m = fn($n) => '$ ' . number_format((float)$n, 2);
+							$ytd = $infoTotalYear ? $infoTotalYear[0] : [];
+							$ytdVal = fn($key) => (float)($ytd[$key] ?? 0);
+							//sin paystub guardado el YTD de pay incluye el periodo actual; con paystub ya esta en el acumulado
+							$year_cost_regular_salary = $ytdVal('total_year_cost_regular_salary') + ($infoPaystub ? 0 : $cost_regular_salary);
+							$year_cost_overtime = $ytdVal('total_year_cost_over_time') + ($infoPaystub ? 0 : $cost_overtime);
+							$year_cost_vacation = $ytdVal('total_year_cost_vacation_regular_salary') + ($infoPaystub ? 0 : $cost_vacation);
+						?>
+						<!-- ① Calculo del Gross Salary y confirmacion con QuickBooks; los campos pertenecen al form paystub_<idUser> -->
+						<div class="col-lg-12">
+							<div class="panel panel-default paystub-step">
 								<div class="panel-heading">
-									<i class="fa fa-bell fa-fw"></i> Form
+									<span class="step-num">1</span> Gross Salary
 								</div>
-								<!-- /.panel-heading -->
+								<div class="panel-body">
+									<div class="row">
+										<div class="col-lg-6">
+											<table width="100%" class="table table-condensed">
+												<thead>
+													<tr>
+														<th></th>
+														<th class='text-center'>Hours</th>
+														<th class='text-center'>Rate</th>
+														<th class='text-right'>Cost</th>
+													</tr>
+												</thead>
+												<tbody>
+													<tr>
+														<td>Cost Regular Hours</td>
+														<td class='text-center'><?php echo round($totalRegularHours, 3); ?></td>
+														<td class='text-center'>$ <?php echo $employeeHourRate; ?></td>
+														<td class='text-right'>$ <?php echo number_format($cost_regular_salary, 2); ?></td>
+													</tr>
+													<tr>
+														<td>Cost Overtime Hours</td>
+														<td class='text-center'><?php echo round($totalOvertimeHours, 3); ?></td>
+														<td class='text-center'>$ <?php echo $employeeHourRate * 1.5; ?> <small class="text-muted">(x1.5)</small></td>
+														<td class='text-right'>$ <?php echo number_format($cost_overtime, 2); ?></td>
+													</tr>
+													<tr>
+														<td>Cost Vacation Reg. Salary</td>
+														<td></td>
+														<td class='text-center'><?php echo $vacation_rate * 100; ?>%</td>
+														<td class='text-right'>$ <?php echo number_format($cost_vacation, 2); ?></td>
+													</tr>
+													<tr style="border-top:2px solid #337ab7">
+														<td colspan="3"><strong>Gross Salary</strong></td>
+														<td class='text-right'><strong style="font-size:16px">$ <?php echo number_format($gross_salary, 2); ?></strong></td>
+													</tr>
+												</tbody>
+											</table>
+										</div>
+
+										<div class="col-lg-6">
+											<label>Confirm the Gross Salary with QuickBooks: *</label>
+											<div class="radio">
+												<label>
+													<input type="radio" name="quickbooks_check" class="quickbooks-check" value="1" form="paystub_<?php echo $idUser; ?>" data-user="<?php echo $idUser; ?>" data-gross="<?php echo round($gross_salary, 2); ?>" required <?php echo $quickbooksCheck == 1 ? 'checked' : ''; ?> <?php echo $paystubCommitted ? 'disabled' : ''; ?>>
+													It is identical to QuickBooks: <strong>$ <?php echo number_format($gross_salary, 2); ?></strong>
+												</label>
+											</div>
+											<div class="radio">
+												<label>
+													<input type="radio" name="quickbooks_check" class="quickbooks-check" value="2" form="paystub_<?php echo $idUser; ?>" data-user="<?php echo $idUser; ?>" <?php echo $quickbooksCheck == 2 ? 'checked' : ''; ?> <?php echo $paystubCommitted ? 'disabled' : ''; ?>>
+													It is different, enter the QuickBooks value:
+												</label>
+											</div>
+											<div class="input-group" style="max-width:250px">
+												<span class="input-group-addon">$</span>
+												<input type="number" step="any" min="0.01" name="quickbooks_gross_salary" id="quickbooks_gross_salary_<?php echo $idUser; ?>" form="paystub_<?php echo $idUser; ?>" class="form-control" placeholder="QuickBooks Gross Salary" value="<?php echo $quickbooksGross !== '' ? number_format($quickbooksGross, 2, '.', '') : ''; ?>" <?php echo $quickbooksCheck == 2 && !$paystubCommitted ? 'required' : 'disabled'; ?>>
+											</div>
+
+											<?php if ($quickbooksCheck) { ?>
+												<div class="alert alert-<?php echo $quickbooksCheck == 1 ? 'success' : 'warning'; ?>" style="margin:10px 0 0">
+													<strong>Gross Salary used for taxes: $ <?php echo number_format($grossForTaxes, 2); ?></strong>
+													<?php if ($quickbooksCheck == 2) { ?>
+														<br><small>QuickBooks value. Difference with the calculation: $ <?php echo number_format($grossForTaxes - $gross_salary, 2); ?></small>
+													<?php } ?>
+												</div>
+											<?php } else { ?>
+												<p class="text-muted" style="margin-top:10px"><small>The CPP, CPP2 and EI are calculated with this value when you click Apply.</small></p>
+											<?php } ?>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- ② Taxes y deducciones: EE se envia en el form, ER es informativo (el servidor recalcula todo al guardar) -->
+						<div class="paystub-eq">
+						<div class="col-lg-7">
+							<div class="panel panel-default paystub-step">
+								<div class="panel-heading">
+									<span class="step-num">2</span> Taxes &amp; Deductions
+								</div>
 								<div class="panel-body">
 
 									<form  name="paystub_<?php echo $idUser ?>" id="paystub_<?php echo $idUser; ?>" method="post" action="<?php echo base_url("payroll/save_paystub"); ?>">
@@ -409,16 +555,9 @@
 										<input type="hidden" id="hddIdWeakPeriod2" name="hddIdWeakPeriod2" value="<?php echo $infoWeakPeriod[1]['id_period_weak']; ?>" />
 										<input type="hidden" id="hddIdUser" name="hddIdUser" value="<?php echo $idUser; ?>" />
 
-										<input type="hidden" id="hddBankTime" name="hddBankTime" value="<?php echo $bankTime; ?>" />
-										<input type="hidden" id="hddBankTimeFlag" name="hddBankTimeFlag" value="<?php echo $bankTimeFlag; ?>" />
-										<input type="hidden" id="hddBankTimeBalance" name="hddBankTimeBalance" value="<?php echo $bankTimeBalance; ?>" />
-										<input type="hidden" id="hddBankTimeAdd" name="hddBankTimeAdd" value="<?php echo $toBankTime; ?>" />
-										<input type="hidden" id="hddBankTimeSubtract" name="hddBankTimeSubtract" value="<?php echo $takeFromBanktime; ?>" />
-										<input type="hidden" id="hddBankTimeNewBalance" name="hddBankTimeNewBalance" value="<?php echo $newBankTimeBalance; ?>" />
-
 										<input type="hidden" id="hddEmployeeRate" name="hddEmployeeRate" value="<?php echo $employeeHourRate; ?>" />
 										<input type="hidden" id="hddEmployeeType" name="hddEmployeeType" value="<?php echo $employeeType; ?>" />
-										
+
 										<input type="hidden" id="hddTotalWorkedHours" name="hddTotalWorkedHours" value="<?php echo $totalWorked; ?>" />
 										<input type="hidden" id="hddRegularHours" name="hddRegularHours" value="<?php echo $totalRegularHours; ?>" />
 										<input type="hidden" id="hddOvertimeHours" name="hddOvertimeHours" value="<?php echo $totalOvertimeHours; ?>" />
@@ -432,45 +571,60 @@
 										<input type="hidden" id="period" name="period" value="<?php echo $idPeriod; ?>" />
 										<input type="hidden" id="employee" name="employee" value="<?php echo $idEmployee; ?>" />
 
-										<div class="form-group text-left">
-											<label class="control-label" for="firstName">EE CPP: *</label>
-											<input type="text" id="ee_cpp" name="ee_cpp" value="<?php echo $infoPaystub?$infoPaystub[0]['ee_cpp']:""; ?>" class="form-control" placeholder="EE CPP" required >
-										</div>
+										<table class="table deductions-table">
+											<thead>
+												<tr>
+													<th></th>
+													<th class="text-right">Employee</th>
+													<th class="text-right">Employer</th>
+												</tr>
+											</thead>
+											<tbody>
+												<?php include __DIR__ . '/paystub_taxes_rows.php'; ?>
+											</tbody>
+										</table>
 
-										<div class="form-group text-left">
-											<label class="control-label" for="firstName">EE EI: *</label>
-											<input type="text" id="ee_ei" name="ee_ei" value="<?php echo $infoPaystub?$infoPaystub[0]['ee_ei']:""; ?>" class="form-control" placeholder="EE EI" required >
-										</div>
-
-										<div class="form-group text-left">
-											<label class="control-label" for="firstName">TAX: *</label>
-											<input type="text" id="tax" name="tax" value="<?php echo $infoPaystub?$infoPaystub[0]['tax']:""; ?>" class="form-control" placeholder="TAX" required >
-										</div>
-
-										<div class="form-group text-left">
-											<label class="control-label" for="firstName">GWL Deductions: *</label>
-											<input type="text" id="gwl_deductions" value="<?php echo $infoPaystub?$infoPaystub[0]['gwl_deductions']:""; ?>" name="gwl_deductions" class="form-control" placeholder="GWL Deductions" required >
-										</div>
-
-									<?php 
+									<?php
 										$deshabilitar = "";
 										if($infoPaystub && $infoPaystub[0]["commit"] == 1){
 											$deshabilitar = "disabled";
 										}
+										//el periodo debe estar aprobado para guardar paystubs
+										if($infoPeriod[0]["approved"] != 1){
+											$deshabilitar = "disabled";
+											echo '<div class="alert alert-warning"><small>The period is pending approval.</small></div>';
+										}
+										//sin configuracion CPP del ano no se puede calcular el paystub
+										if(!$cppSettings){
+											$deshabilitar = "disabled";
+											echo '<div class="alert alert-warning"><small>There is no CPP configuration for ' . $infoPeriod[0]['year_period'] . '.</small></div>';
+										}
+										//sin configuracion EI del ano tampoco
+										if(!$eiSettings){
+											$deshabilitar = "disabled";
+											echo '<div class="alert alert-warning"><small>There is no EI configuration for ' . $infoPeriod[0]['year_period'] . '.</small></div>';
+										}
+										//sin tablas de impuestos del ano tampoco
+										if(!$taxTablesReady){
+											$deshabilitar = "disabled";
+											echo '<div class="alert alert-warning"><small>There are no Federal and Provincial tax tables for ' . $infoPeriod[0]['year_period'] . '.</small></div>';
+										}
 									?>
-										<div class="form-group">
-											<button type="submit" id="btnSubmit" name="btnSubmit" class="btn btn-xs btn-primary" value="apply" <?php echo $deshabilitar; ?> >
+										<!-- el pago fuera de la tabla o un claim code que no aplica (el servidor no deja guardar) -->
+										<div class="alert alert-danger tax-error" data-error="<?php echo esc($taxCalc['error'] ?? ''); ?>" style="<?php echo $taxCalc['error'] && !$taxesManual ? '' : 'display:none'; ?>"><small><?php echo esc($taxCalc['error'] ?? ''); ?></small></div>
+										<div class="form-group" style="margin:0">
+											<button type="submit" id="btnSubmit" name="btnSubmit" class="btn btn-sm btn-primary" value="apply" <?php echo $deshabilitar; ?> >
 												Apply <span class="glyphicon glyphicon-floppy-disk" aria-hidden="true"></span>
-											</button> 
+											</button>
 											<?php if($infoPaystub){ ?>
-												<button type="submit" id="btnGenerate" name="btnGenerate" class="btn btn-xs btn-primary" value="generate" <?php echo $deshabilitar; ?> >
+												<button type="submit" id="btnGenerate" name="btnGenerate" class="btn btn-sm btn-success" value="generate" <?php echo $deshabilitar; ?> >
 													Generate Paystub <span class="fa fa-check-square-o" aria-hidden="true"></span>
-												</button> 
+												</button>
 											<?php } ?>
-											
+
 											<?php if($infoPaystub && $infoPaystub[0]["commit"] == 1){ ?>
-												<a class="btn btn-xs btn-primary" href='<?php echo base_url('payroll/generaPaystubPDF/' . $infoPaystub[0]["id_paystub"] ); ?>' title="Download Paystub" target="_blank"> 
-													<span class="fa fa-cloud-download" aria-hidden="true"></span>
+												<a class="btn btn-sm btn-default" href='<?php echo base_url('payroll/generaPaystubPDF/' . $infoPaystub[0]["id_paystub"] ); ?>' title="Download Paystub" target="_blank">
+													<span class="fa fa-cloud-download" aria-hidden="true"></span> PDF
 												</a>
 											<?php } ?>
 										</div>
@@ -480,289 +634,126 @@
 							</div>
 						</div>
 
-					<?php 
-						if($infoPaystub){
-					?>
-						<div class="col-lg-3">
-							<div class="panel panel-primary">
+						<!-- ③ Resultado del paystub guardado (Summary, Remittance) y detalle del pay stub -->
+						<div class="col-lg-5">
+							<div class="panel panel-default paystub-step">
 								<div class="panel-heading">
-									<i class="fa fa-bell fa-fw"></i> More info
+									<span class="step-num">3</span> Result
+									<?php if($infoPaystub){ ?>
+										<span class="pull-right">
+											<?php if($paystubCommitted){ ?>
+												<span class="label label-success">Generated</span>
+											<?php }else{ ?>
+												<span class="label label-default">Draft - not generated</span>
+											<?php } ?>
+										</span>
+									<?php } ?>
 								</div>
-								<!-- /.panel-heading -->
 								<div class="panel-body">
-									<div class="list-group">
+								<?php if($infoPaystub){ ?>
+									<?php include __DIR__ . '/paystub_result_summary.php'; ?>
+								<?php }else{ ?>
+									<div class="text-center text-muted" style="padding:15px 10px">
+										<i class="fa fa-file-text-o fa-2x"></i>
+										<p style="margin-top:8px">Nothing saved yet.<br><small>Confirm the Gross Salary, enter TAX and GWL Deductions, and click <b>Apply</b> to see the result.</small></p>
+									</div>
+								<?php } ?>
 
-										<p class="text-default">
-											<span class="text-muted small"><em><strong> Reviewed by: </strong> <?php echo $infoPaystub[0]['name']; ?></em>
-											</span><br>
-											<span class="text-muted small"><em><strong> Revised date: </strong> <?php echo $infoPaystub[0]['paystub_date_issue']; ?></em>
-											</span>
+									<a class="detail-toggle<?php echo $infoPaystub ? ' collapsed' : ''; ?>" data-toggle="collapse" href="#paystubDetail_<?php echo $idUser; ?>">
+										<i class="fa fa-chevron-down"></i> Pay stub detail
+									</a>
+									<div class="collapse<?php echo $infoPaystub ? '' : ' in'; ?>" id="paystubDetail_<?php echo $idUser; ?>">
+										<p class="text-muted small" style="margin:10px 0 5px">
+											<?php echo esc($employeeName); ?> · <?php echo date('M j, Y', strtotime($infoPeriod[0]["date_start"])); ?> – <?php echo date('M j, Y', strtotime($infoPeriod[0]["date_finish"])); ?>
 										</p>
-
-										<table width="100%" class="table table-hover" id="dataTables">
+										<table class="table table-condensed detail-table">
 											<thead>
 												<tr>
-													<th><small>TAXES</small></th>
-													<th class='text-right'><small>Current</small></th>
+													<th>Pay</th>
+													<th class='text-center'>Hours</th>
+													<th class='text-center'>Rate</th>
+													<th class='text-right'>Current</th>
+													<th class='text-right'>YTD</th>
 												</tr>
 											</thead>
 											<tbody>
-											<?php
-												$ee_cpp = $infoPaystub[0]['ee_cpp']?$infoPaystub[0]['ee_cpp']:0;
-												$er_cpp = $infoPaystub[0]['er_cpp']?$infoPaystub[0]['er_cpp']:0;
-												$ee_ei = $infoPaystub[0]['ee_ei']?$infoPaystub[0]['ee_ei']:0;
-												$er_ei = $infoPaystub[0]['er_ei']?$infoPaystub[0]['er_ei']:0;
-												$tax = $infoPaystub[0]['tax']?$infoPaystub[0]['tax']:0;
-												$gwl_deductions = $infoPaystub[0]['gwl_deductions']?$infoPaystub[0]['gwl_deductions']:0;
-												$remittance = $infoPaystub[0]['remittance']?$infoPaystub[0]['remittance']:0;
-												$net_pay = $infoPaystub[0]['net_pay']?$infoPaystub[0]['net_pay']:0;
-
-												echo "<tr>";
-												echo "<td><small>EE CPP</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['ee_cpp'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>ER CPP</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['er_cpp'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>EE EI</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['ee_ei'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>* ER EI</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['er_ei'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>TAX</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['tax'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>GWL Deductions</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['gwl_deductions'], 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>** Remittance</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['remittance'], 2) . "</small></td>";
-												echo "</tr>";
-											?>
+												<tr>
+													<td>Regular Pay</td>
+													<td class='text-center'><?php echo round($totalRegularHours, 3); ?></td>
+													<td class='text-center'><?php echo $employeeHourRate; ?></td>
+													<td class='text-right'><?php echo $m($cost_regular_salary); ?></td>
+													<td class='text-right'><?php echo $m($year_cost_regular_salary); ?></td>
+												</tr>
+												<tr>
+													<td>Overtime Pay</td>
+													<td class='text-center'><?php echo round($totalOvertimeHours, 3); ?></td>
+													<td class='text-center'><?php echo $employeeHourRate * 1.5; ?></td>
+													<td class='text-right'><?php echo $m($cost_overtime); ?></td>
+													<td class='text-right'><?php echo $m($year_cost_overtime); ?></td>
+												</tr>
+												<tr>
+													<td>Vacation Pay</td>
+													<td></td>
+													<td></td>
+													<td class='text-right'><?php echo $m($cost_vacation); ?></td>
+													<td class='text-right'><?php echo $m($year_cost_vacation); ?></td>
+												</tr>
 											</tbody>
 										</table>
-
-										<p class="text-default">
-											<span class="text-muted small"><em>* ER EI = EE EI x 1.4</em></span><br>
-											<span class="text-muted small"><em>** Remitttance = (EE CPP + ER CPP + EE EI + ER EI + TAX)</em></span>
-										</p>
+									<?php if($infoPaystub){ ?>
+										<table class="table table-condensed detail-table">
+											<thead>
+												<tr>
+													<th>Deductions</th>
+													<th class='text-right'>Current</th>
+													<th class='text-right'>YTD</th>
+												</tr>
+											</thead>
+											<tbody>
+												<tr>
+													<td>GWL Deductions</td>
+													<td class='text-right'><?php echo $m($infoPaystub[0]['gwl_deductions']); ?></td>
+													<td class='text-right'><?php echo $m($ytdVal('total_year_gwl_deductions')); ?></td>
+												</tr>
+											</tbody>
+										</table>
+										<table class="table table-condensed detail-table">
+											<thead>
+												<tr>
+													<th>Taxes</th>
+													<th class='text-right'>Current</th>
+													<th class='text-right'>YTD</th>
+												</tr>
+											</thead>
+											<tbody>
+												<tr>
+													<td>Income Tax</td>
+													<td class='text-right'><?php echo $m($infoPaystub[0]['tax']); ?></td>
+													<td class='text-right'><?php echo $m($ytdVal('total_year_tax')); ?></td>
+												</tr>
+												<tr>
+													<td>Employment Insurance</td>
+													<td class='text-right'><?php echo $m($infoPaystub[0]['ee_ei']); ?></td>
+													<td class='text-right'><?php echo $m($ytdVal('total_year_ee_ei')); ?></td>
+												</tr>
+												<tr>
+													<td>Canada Pension Plan</td>
+													<td class='text-right'><?php echo $m($infoPaystub[0]['ee_cpp']); ?></td>
+													<td class='text-right'><?php echo $m($ytdVal('total_year_ee_cpp')); ?></td>
+												</tr>
+												<tr>
+													<td>Canada Pension Plan 2</td>
+													<td class='text-right'><?php echo $m($infoPaystub[0]['ee_cpp2']); ?></td>
+													<td class='text-right'><?php echo $m($ytdVal('total_year_ee_cpp2')); ?></td>
+												</tr>
+											</tbody>
+										</table>
+									<?php } ?>
 									</div>
 								</div>
 							</div>
 						</div>
-				<?php
-					}
-				?>
-
-						<div class="col-lg-4">
-							<div class="panel panel-primary">
-								<div class="panel-heading">
-									<i class="fa fa-bell fa-fw"></i> Pay Stub Detail
-								</div>
-								<!-- /.panel-heading -->
-								<div class="panel-body">
-									<div class="list-group">
-										<p class="text-default">
-											<span class="text-muted small"><em><strong> Employee: </strong> <?php echo $employeeName; ?></em>
-											</span><br>
-											<span class="text-muted small"><em><strong> Period Beginning: </strong> <?php echo $infoPeriod[0]["date_start"]; ?></em>
-											</span><br>
-											<span class="text-muted small"><em><strong> Period Ending: </strong> <?php echo $infoPeriod[0]["date_finish"]; ?></em>
-											</span>
-										</p>
-										<table width="100%" class="table table-hover" id="dataTables">
-											<thead>
-												<tr>
-													<th><small>PAY</small></th>
-													<th class='text-center'><small>Hours</small></th>
-													<th class='text-center'><small>Rate</small></th>
-													<th class='text-right'><small>Current</small></th>
-													<th class='text-right'><small>YTD</small></th>
-												</tr>
-											</thead>
-											<tbody>
-											<?php
-												$year_cost_regular_salary = 0;
-												$year_cost_overtime = 0;
-												$year_cost_vacation = 0;
-												if(!$infoPaystub){
-													if($infoTotalYear){
-														$year_cost_regular_salary = $cost_regular_salary + $infoTotalYear[0]['total_year_cost_regular_salary'];
-														$year_cost_overtime = $cost_overtime + $infoTotalYear[0]['total_year_cost_over_time'];
-														$year_cost_vacation = $cost_vacation + $infoTotalYear[0]['total_year_cost_vacation_regular_salary'];
-													}else{
-														$year_cost_regular_salary = $cost_regular_salary;
-														$year_cost_overtime = $cost_overtime;
-														$year_cost_vacation = $cost_vacation;
-													}
-												}else{
-													if($infoTotalYear){
-														$year_cost_regular_salary = $infoTotalYear[0]['total_year_cost_regular_salary'];
-														$year_cost_overtime = $infoTotalYear[0]['total_year_cost_over_time'];
-														$year_cost_vacation = $infoTotalYear[0]['total_year_cost_vacation_regular_salary'];
-													}
-												}
-												echo "<tr>";
-												echo "<td><small>Regular Pay</small></td>";
-												echo "<td class='text-center'><small>" . round($totalRegularHours, 3) . "</small></td>";
-												echo "<td class='text-center'><small>" . $employeeHourRate . "</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($cost_regular_salary, 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($year_cost_regular_salary, 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Overtime Pay</small></td>";
-												echo "<td class='text-center'><small>" . round($totalOvertimeHours, 3) . "</small></td>";
-												echo "<td class='text-center'><small>" . $employeeHourRate * 1.5 . "</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($cost_overtime, 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($year_cost_overtime, 2) . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Vacation Pay</small></td>";
-												echo "<td class='text-center'></td>";
-												echo "<td class='text-center'></td>";
-												echo "<td class='text-right'><small>$ " . number_format($cost_vacation, 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($year_cost_vacation, 2) . "</small></td>";
-												echo "</tr>";
-											?>
-											</tbody>
-										</table>
-				<?php
-					if($infoPaystub){
-				?>
-										<table width="100%" class="table table-hover" id="dataTables">
-											<thead>
-												<tr>
-													<th><small>DEDUCTIONS</small></th>
-													<th class='text-right'><small>Current</small></th>
-													<th class='text-right'><small>YTD</small></th>
-												</tr>
-											</thead>
-											<tbody>
-											<?php
-												$totalYearGWL = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_gwl_deductions'], 2) : 0;
-												echo "<tr>";
-												echo "<td><small>GWL Deductions</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['gwl_deductions'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearGWL . "</small></td>";
-												echo "</tr>";
-											?>
-											</tbody>
-										</table>
-
-										<table width="100%" class="table table-hover" id="dataTables">
-											<thead>
-												<tr>
-													<th><small>TAXES</small></th>
-													<th class='text-right'><small>Current</small></th>
-													<th class='text-right'><small>YTD</small></th>
-												</tr>
-											</thead>
-											<tbody>
-											<?php
-												$totalYearTAX = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_tax'], 2) : 0;
-												$totalYearEI = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_ee_ei'], 2) : 0;
-												$totalYearCPP = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_ee_cpp'], 2) : 0;
-												echo "<tr>";
-												echo "<td><small>Income Tax</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['tax'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearTAX . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Employment Insurance</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['ee_ei'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearEI . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Canada Pension Plan</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['ee_cpp'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearCPP . "</small></td>";
-												echo "</tr>";
-											?>
-											</tbody>
-										</table>
-				<?php
-					}
-				?>
-									</div>
-								</div>
-							</div>
 						</div>
-
-				<?php
-					if($infoPaystub){
-				?>
-						<div class="col-lg-3">
-							<div class="panel panel-primary">
-								<div class="panel-heading">
-									<i class="fa fa-bell fa-fw"></i> Summary
-								</div>
-								<!-- /.panel-heading -->
-								<div class="panel-body">
-									<div class="list-group">
-
-										<table width="100%" class="table table-hover" id="dataTables">
-											<thead>
-												<tr>
-													<th><small>SUMMARY</small></th>
-													<th class='text-right'><small>Current</small></th>
-													<th class='text-right'><small>YTD</small></th>
-												</tr>
-											</thead>
-											<tbody>
-											<?php
-												$totalYearGrossSalary = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_gross_salary'], 2) : 0;
-												$totalYearTotalTaxes = $infoTotalYear ? number_format($infoTotalYear[0]['total_year_ee_total_taxes'], 2) : 0;
-												echo "<tr>";
-												echo "<td><small>Total Pay</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['gross_salary'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearGrossSalary . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Taxes</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['ee_total_taxes'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearTotalTaxes . "</small></td>";
-												echo "</tr>";
-
-												echo "<tr>";
-												echo "<td><small>Deductions</small></td>";
-												echo "<td class='text-right'><small>$ " . number_format($infoPaystub[0]['gwl_deductions'], 2) . "</small></td>";
-												echo "<td class='text-right'><small>$ " . $totalYearGWL . "</small></td>";
-												echo "</tr>";
-
-
-												echo "<tr>";
-												echo "<td><strong>Net Pay</strong></td>";
-												echo "<td class='text-right'><strong>$ " . number_format($infoPaystub[0]['net_pay'], 2) . "</strong></td>";
-												echo "<td class='text-right'></td>";
-												echo "</tr>";
-											?>
-											</tbody>
-										</table>
-									</div>
-								</div>
-							</div>
-						</div>
-				<?php
-					}
-				?>
 					</div>
 				</div>
 			</div>
@@ -793,4 +784,31 @@ $(document).ready(function() {
 		"pageLength": 50
 	});
 });
+
+// Confirmacion con QuickBooks: el valor solo se ingresa si es diferente al calculado.
+// Va aparte porque DataTables falla con las filas colspan de la tabla de horas y detiene el ready anterior.
+$(document).on('change', '.quickbooks-check', function () {
+	var idUser = $(this).data('user');
+	var different = $(this).val() == 2;
+	$('#quickbooks_gross_salary_' + idUser)
+		.prop('disabled', !different)
+		.prop('required', different)
+		.focus();
+	recalculateCpp(idUser);
+});
+
+// Recalcula EE CPP / EE CPP2 / EE EI del form con el Gross Salary elegido (el servidor los vuelve a calcular al guardar)
+var cppTimer = {};
+$(document).on('input', '[id^=quickbooks_gross_salary_]', function () {
+	var idUser = this.id.replace('quickbooks_gross_salary_', '');
+	clearTimeout(cppTimer[idUser]);
+	cppTimer[idUser] = setTimeout(function () { recalculateCpp(idUser); }, 400);
+});
+
+// Gross Salary del paystub regular: sin confirmar QuickBooks se usa el calculado
+function paystubGross(idUser) {
+	var check = $('.quickbooks-check[data-user=' + idUser + ']:checked');
+	return check.val() == 2 ? $('#quickbooks_gross_salary_' + idUser).val() : $('.quickbooks-check[data-user=' + idUser + '][value=1]').data('gross');
+}
 </script>
+<?php include __DIR__ . '/paystub_taxes_js.php'; ?>

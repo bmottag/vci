@@ -68,6 +68,24 @@
         left: 0;
         background: white;
         z-index: 100;
+    }
+
+    /* Fijar Hours Worked at Project Start/Finish junto a Employee.
+       left inicial = min-width de Employee (200px) y de Start (130px);
+       ajustarColumnasFijasPayroll() lo recalcula con los anchos reales */
+    #dataTablesPayroll .col-fixed-start,
+    #dataTablesPayroll .col-fixed-finish {
+        position: sticky;
+        background: white;
+        z-index: 100;
+    }
+
+    #dataTablesPayroll .col-fixed-start {
+        left: 200px;
+    }
+
+    #dataTablesPayroll .col-fixed-finish {
+        left: 330px;
         box-shadow: 2px 0 2px rgba(0, 0, 0, 0.1);
     }
 
@@ -100,12 +118,16 @@
 
     /* Columnas fijas: mantener el rayado y el hover de las filas */
     #dataTablesPayroll tbody tr:nth-of-type(odd) > td:first-child,
+    #dataTablesPayroll tbody tr:nth-of-type(odd) > td.col-fixed-start,
+    #dataTablesPayroll tbody tr:nth-of-type(odd) > td.col-fixed-finish,
     #dataTablesPayroll tbody tr:nth-of-type(odd) > td.col-fixed-payroll,
     #dataTablesPayroll tbody tr:nth-of-type(odd) > td.col-fixed-total {
         background: #f9f9f9;
     }
 
     #dataTablesPayroll tbody tr:hover > td:first-child,
+    #dataTablesPayroll tbody tr:hover > td.col-fixed-start,
+    #dataTablesPayroll tbody tr:hover > td.col-fixed-finish,
     #dataTablesPayroll tbody tr:hover > td.col-fixed-payroll,
     #dataTablesPayroll tbody tr:hover > td.col-fixed-total {
         background: #f5f5f5;
@@ -431,8 +453,8 @@
                         <thead>
                             <tr>
                                 <th>Employee</th>
-                                <th class="text-center">Hours Worked at Project Start</th>
-                                <th class="text-center">Hours Worked at Project Finish</th>
+                                <th class="text-center col-fixed-start">Hours Worked at Project Start</th>
+                                <th class="text-center col-fixed-finish">Hours Worked at Project Finish</th>
 
                                 <?php 
                                     if (isset($workOrderCheck) && $workOrderCheck) {
@@ -529,11 +551,11 @@
                                 echo $lista['task_description'] ? "<div class='text-small-muted text-clamp-2' title='" . esc($lista['task_description'], 'attr') . "'><b>Task Description:</b> " . esc($lista['task_description']) . "</div>" : '';
                                 echo $lista['observation'] ? "<div class='text-small-muted text-clamp-2' title='" . esc($lista['observation'], 'attr') . "'><b>Observation:</b> " . esc($lista['observation']) . "</div>" : '';
                                 echo "</td>";
-                                echo "<td class='text-center'>" . $hours_start . $text_start;
+                                echo "<td class='text-center col-fixed-start'>" . $hours_start . $text_start;
                                 echo "<button type='button' class='btn btn-danger btn-sm " . $hidden_start . "' data-toggle='modal' id='btnAssign_" . $lista["id_task"] . "' time='start'>Assign to a W.O.</button>";
                                 echo "</td>";
 
-                                echo "<td class='text-center'>" . $hours_finished . $text_finished;
+                                echo "<td class='text-center col-fixed-finish'>" . $hours_finished . $text_finished;
                                 echo "<button type='button' class='btn btn-danger btn-sm " . $hidden_finished . "' data-toggle='modal' id='btnAssign_" . $lista["id_task"] . "' time='end'>Assign to a W.O.</button>";
                                 echo "</td>";
 
@@ -827,6 +849,7 @@
         $('#dataTablesPayroll').DataTable({
             autoWidth: false,
             "ordering": true,
+            "order": [], // respeta el orden del servidor: empleado y fecha/hora de inicio
             paging: false
         });
 
@@ -836,9 +859,19 @@
 
     /**
      * Pega Payroll Working Hours justo a la izquierda de Total W.O. Hours usando el
-     * ancho real de Total, para que una columna no tape a la otra.
+     * ancho real de Total, para que una columna no tape a la otra. Igual con Start y
+     * Finish a la derecha de Employee, usando el ancho real de las columnas anteriores.
      */
     function ajustarColumnasFijasPayroll() {
+        var thEmployee = document.querySelector('#dataTablesPayroll thead th:first-child');
+        var thStart = document.querySelector('#dataTablesPayroll thead th.col-fixed-start');
+        if (thEmployee && thStart) {
+            var anchoEmployee = thEmployee.getBoundingClientRect().width;
+            var anchoStart = thStart.getBoundingClientRect().width;
+            $('#dataTablesPayroll .col-fixed-start').css('left', anchoEmployee + 'px');
+            $('#dataTablesPayroll .col-fixed-finish').css('left', (anchoEmployee + anchoStart) + 'px');
+        }
+
         var thTotal = document.querySelector('#dataTablesPayroll thead th.col-fixed-total');
         if (!thTotal) {
             return;
