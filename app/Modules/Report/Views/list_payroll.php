@@ -22,6 +22,13 @@
 	});
 </script>
 
+<style>
+	/* Each row carries its three running totals; the table class decides which one is shown */
+	#dataTables .total-by { display: none; }
+	#dataTables.order-date .total-date,
+	#dataTables.order-employee .total-employee,
+	#dataTables.order-job .total-job { display: inline; }
+</style>
 
 <div id="page-wrapper">
 
@@ -67,7 +74,18 @@
 					<?php
 					} else {
 					?>
-						<table width="100%" class="table table-striped table-bordered table-hover small" id="dataTables">
+						<div style="margin-bottom: 10px;">
+							<strong>Order by: </strong>
+							<div class="btn-group btn-group-xs" id="orderBy">
+								<button type="button" class="btn btn-default active" data-order-by="date">Date</button>
+								<?php if ($modulo === 'payrollByAdmin') { ?>
+									<button type="button" class="btn btn-default" data-order-by="employee">Employee</button>
+								<?php } ?>
+								<button type="button" class="btn btn-default" data-order-by="job">Job</button>
+							</div>
+							<small class="text-muted" id="orderNote"></small>
+						</div>
+						<table width="100%" class="table table-striped table-bordered table-hover small order-date" id="dataTables">
 							<thead>
 								<tr>
 									<th class='text-center'>Employee Name</th>
@@ -82,14 +100,44 @@
 							</thead>
 							<tbody>
 								<?php
+								$formatTotal = static fn($seconds) => sprintf('%02d:%02d', floor($seconds / 3600), floor(($seconds / 60) % 60));
 								$total = 0;
-								foreach ($info as $lista) :
+								$totalEmployee = [];
+
+								// Within a job the rows go by employee and then by date, so its running total follows that order
+								$jobRows = [];
+								foreach ($info as $row => $lista) {
+									$jobRows[$lista['fk_id_job']][$lista['fk_id_user']][] = $row;
+								}
+								$employeeKeys = [];
+								foreach ($info as $lista) {
+									$employeeKeys[$lista['fk_id_user']] = mb_strtolower($lista['name'] . ' ' . $lista['fk_id_user']);
+								}
+								$totalJob = [];
+								foreach ($jobRows as $employees) {
+									uksort($employees, static fn($a, $b) => strcmp($employeeKeys[$a], $employeeKeys[$b]));
+									$jobSeconds = 0;
+									foreach ($employees as $rows) {
+										foreach ($rows as $row) {
+											$parts = explode(':', $info[$row]['working_hours_new']);
+											$jobSeconds += ($parts[0] * 3600) + ($parts[1] * 60);
+											$totalJob[$row] = $jobSeconds;
+										}
+									}
+								}
+
+								foreach ($info as $row => $lista) :
+									$idUser = $lista['fk_id_user'];
+									$idJob = $lista['fk_id_job'];
+									// The id keeps employees or jobs with the same name in separate groups
+									$orderEmployee = esc($lista['name'] . ' ' . $idUser, 'attr');
+									$orderJob = esc($lista['job_start'] . ' ' . $idJob, 'attr');
 									echo "<tr>";
-									echo "<td class='text-left'>" . $lista['name'] . "</td>";
+									echo "<td class='text-left' data-order=\"" . $orderEmployee . "\">" . $lista['name'] . "</td>";
 
-									echo "<td><strong>Start:</strong><br>" . date('M j, Y - G:i', strtotime($lista['start'])) . "<br><strong>Finish:</strong><br>" . date('M j, Y - G:i', strtotime($lista['finish'])) . "<br></td>";
+									echo "<td data-order='" . $row . "'><strong>Start:</strong><br>" . date('M j, Y - G:i', strtotime($lista['start'])) . "<br><strong>Finish:</strong><br>" . date('M j, Y - G:i', strtotime($lista['finish'])) . "<br></td>";
 
-									echo "<td><strong>Start:</strong><br>" . $lista['job_start'] . "<br><strong>Finish:</strong><br>" . $lista['job_finish'] . "</td>";
+									echo "<td data-order=\"" . $orderJob . "\"><strong>Start:</strong><br>" . $lista['job_start'] . "<br><strong>Finish:</strong><br>" . $lista['job_finish'] . "</td>";
 
 									echo "<td><strong>Start:</strong><br>" . $lista['address_start'] . "<br><strong>Finish:</strong><br>" . $lista['address_finish'] . "</td>";
 
@@ -98,12 +146,15 @@
 									echo "<td class='text-right'>" . substr($lista['working_hours_new'], 0, 5) . "</td>";
 
 									$parts = explode(':', $lista['working_hours_new']);
-									$total += ($parts[0] * 3600) + ($parts[1] * 60);
-									$hours = floor($total / 3600);
-									$mins = floor(($total / 60) % 60);
+									$seconds = ($parts[0] * 3600) + ($parts[1] * 60);
+									$total += $seconds;
+									$totalEmployee[$idUser] = ($totalEmployee[$idUser] ?? 0) + $seconds;
 
-									//$total = $lista['working_hours'] + $total;
-									echo "<td class='text-right'><strong>" . sprintf('%02d:%02d', $hours, $mins) . "</strong></td>";
+									echo "<td class='text-right' data-search='" . $formatTotal($total) . "'><strong>"
+										. "<span class='total-by total-date'>" . $formatTotal($total) . "</span>"
+										. "<span class='total-by total-employee'>" . $formatTotal($totalEmployee[$idUser]) . "</span>"
+										. "<span class='total-by total-job'>" . $formatTotal($totalJob[$row]) . "</span>"
+										. "</strong></td>";
 									echo "</tr>";
 								endforeach;
 								?>
@@ -135,10 +186,36 @@
 <!-- Tables -->
 <script>
 	$(document).ready(function() {
-		$('#dataTables').DataTable({
+		var table = $('#dataTables').DataTable({
 			responsive: true,
-			"ordering": false,
+			"order": [],
+			"orderClasses": false,
+			"columnDefs": [
+				// Only the "Order by" buttons change the order, so the running totals always match it
+				{ "orderable": false, "targets": "_all" },
+				{ "type": "num", "targets": 1 },
+				{ "type": "string", "targets": [0, 2] }
+			],
 			"pageLength": 50
+		});
+
+		var orders = {
+			date: [[1, 'asc']],
+			employee: [[0, 'asc'], [1, 'asc']],
+			job: [[2, 'asc'], [0, 'asc'], [1, 'asc']]
+		};
+		var notes = {
+			date: '',
+			employee: 'Total Hours is the running total of each employee.',
+			job: 'Total Hours is the running total of each job. All the hours of a record count for the job where it started.'
+		};
+
+		$('#orderBy button').click(function() {
+			var orderBy = $(this).data('order-by');
+			$(this).addClass('active').siblings().removeClass('active');
+			$('#orderNote').text(notes[orderBy]);
+			$('#dataTables').removeClass('order-date order-employee order-job').addClass('order-' + orderBy);
+			table.order(orders[orderBy]).draw();
 		});
 	});
 </script>
